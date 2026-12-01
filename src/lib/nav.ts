@@ -407,8 +407,15 @@ const WORKING: NavSection[] = [
         label: "Sales team",
         items: [
           { href: "/salesforce", key: "salesforce", label: "Sales team", icon: Network, exact: true },
-          { href: "/salesforce/targets", key: "salesforce.targets", label: "Targets", icon: Target },
+          { href: "/salesforce/activity", key: "salesforce", label: "Field activity", icon: MapPinned },
           { href: "/orders/beat", key: "fp.beat", label: "Beats", icon: Route },
+        ],
+      },
+      {
+        label: "Sales & targets",
+        items: [
+          { href: "/salesforce/sales", key: "salesforce", label: "Sales", icon: BarChart3 },
+          { href: "/salesforce/targets", key: "salesforce.targets", label: "Targets", icon: Target },
         ],
       },
     ],
