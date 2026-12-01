@@ -398,20 +398,13 @@ const WORKING: NavSection[] = [
     ],
   },
   {
-    // the field sales force (the Gaia Salesforce app) on its own, apart from Distributor & Retail
+    // the field sales force (the Gaia Salesforce app): the officers, the distributors and retailers under them, and
+    // the beats they cover. The old PHP pages (targets, KPI, face registration, catalogue, LMS, city categories,
+    // display audits, field activity, promoters) held no data and are left out.
     id: "salesforce", label: "Salesforce", icon: MapPinned,
     groups: [
-      {
-        label: "Field sales",
-        items: items(
-          salesTeam,
-          dash.kpi,
-          orders("Field Force Management", MapPinned, ["beat", "cityCategory", "displayAudit"]),
-          dash.fieldActivity,
-          orders("Promoters", Users, ["firmPromoter", "firmPromoterReport", "serviceManagementView"]),
-        ),
-      },
-      { label: "People", items: [{ href: "/employees/salesforce", key: "employees", label: "Salesforce staff", icon: Users }] },
+      { label: "Sales team", items: [{ href: "/employees/salesforce", key: "employees", label: "Sales officers", icon: Users }] },
+      { label: "Their customers", items: items(customerMaster, { href: "/orders/beat", key: "fp.beat", label: "Beats", icon: Route }) },
     ],
   },
   {
