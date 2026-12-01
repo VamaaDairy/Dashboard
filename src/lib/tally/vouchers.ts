@@ -7,7 +7,24 @@ import { TALLY_COMPANY, esc, num, post, tag, toTallyDate } from "@/lib/outstandi
  * each line was set against. Read only (an export request); nothing is written to Tally.
  */
 
-export interface VoucherItem { name: string; qty: string; rate: string; discount: number; amount: number; batch: string | null }
+export interface VoucherItem { name: string; qty: string; rate: string; discount: number; amount: number; batch: string | null; hsn?: string | null; godown?: string | null }
+/** Bill-to / ship-to / dispatch-from, as printed on the voucher. */
+export interface VoucherParty { name: string; address: string[]; gstin: string | null; regType: string | null; state: string | null; pincode: string | null; place: string | null; country: string | null }
+/** Everything else on the voucher, for the full view. Empty parts are left out. */
+export interface VoucherDetails {
+  billTo?: VoucherParty;
+  shipTo?: VoucherParty;
+  dispatchFrom?: VoucherParty;
+  placeOfSupply?: string;
+  ourGstin?: string;
+  referenceDate?: string;
+  enteredBy?: string;
+  /** yyyy-mm-dd hh:mm */
+  alteredAt?: string;
+  irn?: string; ackNo?: string; ackDate?: string;
+  dispatchDoc?: string; dispatchedThrough?: string; destination?: string; vehicle?: string;
+  orderRef?: string; terms?: string; dueDate?: string;
+}
 export interface VoucherBill { name: string; type: string; amount: number }
 /** A ledger line as Tally keeps it: negative is a debit. */
 export interface VoucherEntry { ledger: string; amount: number; bills: VoucherBill[] }
@@ -25,6 +42,7 @@ export interface RawVoucher {
   reference: string;
   /** cancelled or optional: not in the books */
   void: boolean;
+  details: VoucherDetails;
   entries: VoucherEntry[];
   items: VoucherItem[];
 }
@@ -45,6 +63,7 @@ export interface TallyVoucher {
   lines: VoucherLine[];
   /** the party's bill-wise allocations */
   bills: VoucherBill[];
+  details?: VoucherDetails;
 }
 
 const list = (chunk: string, el: string) => chunk.match(new RegExp(`<${el}\\.LIST>[\\s\\S]*?</${el}\\.LIST>`, "g")) ?? [];
@@ -53,12 +72,58 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const isoOf = (d: string) => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : d);
 
 const FETCH = [
-  "Date", "Guid", "AlterId", "VoucherTypeName", "VoucherNumber", "MasterId", "Narration", "Reference", "IsCancelled", "IsOptional",
+  "Date", "Guid", "AlterId", "VoucherTypeName", "VoucherNumber", "MasterId", "Narration", "Reference", "ReferenceDate", "IsCancelled", "IsOptional",
+  "EnteredBy", "UpdatedDateTime",
+  "PartyName", "PartyMailingName", "BasicBuyerAddress", "PartyGSTIN", "GSTRegistrationType", "StateName", "PartyPincode", "BillToPlace",
+  "PlaceOfSupply", "CountryOfResidence",
+  "ConsigneeMailingName", "ConsigneeGSTIN", "ConsigneeStateName", "ConsigneePincode", "ShipToPlace", "ConsigneeCountryName",
+  "DispatchFromName", "DispatchFromAddress", "DispatchFromPlace", "DispatchFromPincode", "DispatchFromStateName", "CmpGSTIN",
+  "IRN", "IRNAckNo", "IRNAckDate", "BasicShipDocumentNo", "BasicShippedBy", "BasicFinalDestination", "BasicShipVesselNo",
+  "BasicOrderRef", "BasicOrderTerms", "BasicDueDateOfPymt",
   "AllInventoryEntries.StockItemName", "AllInventoryEntries.BilledQty", "AllInventoryEntries.Rate", "AllInventoryEntries.Discount",
-  "AllInventoryEntries.Amount", "AllInventoryEntries.BatchAllocations.BatchName",
+  "AllInventoryEntries.Amount", "AllInventoryEntries.GSTHSNName", "AllInventoryEntries.BatchAllocations.BatchName",
+  "AllInventoryEntries.BatchAllocations.GodownName",
   "AllLedgerEntries.LedgerName", "AllLedgerEntries.Amount",
   "AllLedgerEntries.BillAllocations.Name", "AllLedgerEntries.BillAllocations.BillType", "AllLedgerEntries.BillAllocations.Amount",
 ].join(",");
+
+/** Every value of a repeated tag inside its .LIST (address lines). */
+const lines = (chunk: string, el: string) =>
+  (new RegExp(`<${el}\\.LIST[^>]*>([\\s\\S]*?)</${el}\\.LIST>`).exec(chunk)?.[1].match(new RegExp(`<${el}[^>]*>[^<]*</${el}>`, "g")) ?? [])
+    .map((x) => tag(x, el)).filter(Boolean);
+const val = (chunk: string, el: string) => {
+  const v = tag(chunk, el);
+  return v && !/^(not applicable|unknown)$/i.test(v) ? v : "";
+};
+const shown = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v !== null && v !== undefined && !(Array.isArray(v) && !v.length))) as T;
+const partyOf = (p: VoucherParty): VoucherParty | undefined => (p.name || p.address.length || p.gstin ? p : undefined);
+
+function detailsOf(top: string): VoucherDetails {
+  const when = val(top, "UPDATEDDATETIME");
+  return shown({
+    billTo: partyOf({
+      name: val(top, "PARTYMAILINGNAME") || val(top, "PARTYNAME"),
+      address: lines(top, "BASICBUYERADDRESS").length ? lines(top, "BASICBUYERADDRESS") : lines(top, "ADDRESS"),
+      gstin: val(top, "PARTYGSTIN") || null, regType: val(top, "GSTREGISTRATIONTYPE") || null, state: val(top, "STATENAME") || null,
+      pincode: val(top, "PARTYPINCODE") || null, place: val(top, "BILLTOPLACE") || null, country: val(top, "COUNTRYOFRESIDENCE") || null,
+    }),
+    shipTo: partyOf({
+      name: val(top, "CONSIGNEEMAILINGNAME"), address: lines(top, "BASICSHIPTOADDRESS").length ? lines(top, "BASICSHIPTOADDRESS") : lines(top, "CONSIGNEEADDRESS"),
+      gstin: val(top, "CONSIGNEEGSTIN") || null, regType: null, state: val(top, "CONSIGNEESTATENAME") || null,
+      pincode: val(top, "CONSIGNEEPINCODE") || null, place: val(top, "SHIPTOPLACE") || null, country: val(top, "CONSIGNEECOUNTRYNAME") || null,
+    }),
+    dispatchFrom: partyOf({
+      name: val(top, "DISPATCHFROMNAME"), address: lines(top, "DISPATCHFROMADDRESS"), gstin: null, regType: null,
+      state: val(top, "DISPATCHFROMSTATENAME") || null, pincode: val(top, "DISPATCHFROMPINCODE") || null, place: val(top, "DISPATCHFROMPLACE") || null, country: null,
+    }),
+    placeOfSupply: val(top, "PLACEOFSUPPLY"), ourGstin: val(top, "CMPGSTIN"),
+    referenceDate: isoOf(val(top, "REFERENCEDATE")), enteredBy: val(top, "ENTEREDBY"),
+    alteredAt: /^\d{12}/.test(when) ? `${isoOf(when.slice(0, 8))} ${when.slice(8, 10)}:${when.slice(10, 12)}` : "",
+    irn: val(top, "IRN"), ackNo: val(top, "IRNACKNO"), ackDate: isoOf(val(top, "IRNACKDATE")),
+    dispatchDoc: val(top, "BASICSHIPDOCUMENTNO"), dispatchedThrough: val(top, "BASICSHIPPEDBY"), destination: val(top, "BASICFINALDESTINATION"),
+    vehicle: val(top, "BASICSHIPVESSELNO"), orderRef: val(top, "BASICORDERREF"), terms: val(top, "BASICORDERTERMS"), dueDate: val(top, "BASICDUEDATEOFPYMT"),
+  });
+}
 
 export function parseVoucher(chunk: string): RawVoucher {
   // the ledger lines sit outside the inventory lines, which carry their own accounting allocations
@@ -77,6 +142,8 @@ export function parseVoucher(chunk: string): RawVoucher {
       discount: num(tag(head, "DISCOUNT")),
       amount: r2(Math.abs(num(tag(head, "AMOUNT")))),
       batch: tag(i, "BATCHNAME") || null,
+      hsn: val(head, "GSTHSNNAME") || null,
+      godown: tag(i, "GODOWNNAME") || null,
     };
   }).filter((i) => i.name);
   return {
@@ -89,12 +156,14 @@ export function parseVoucher(chunk: string): RawVoucher {
     narration: tag(chunk, "NARRATION"),
     reference: tag(chunk, "REFERENCE"),
     void: tag(chunk, "ISCANCELLED") === "Yes" || tag(chunk, "ISOPTIONAL") === "Yes",
+    // the voucher's own fields, outside its item and ledger lines
+    details: detailsOf(outer.replace(/<ALLLEDGERENTRIES\.LIST>[\s\S]*?<\/ALLLEDGERENTRIES\.LIST>/g, "")),
     entries, items,
   };
 }
 
 /** A voucher as [ledger]'s ledger shows it. */
-export function asPartyVoucher(v: Pick<RawVoucher, "id" | "date" | "type" | "number" | "narration" | "reference" | "entries" | "items">, ledger: string): TallyVoucher {
+export function asPartyVoucher(v: Pick<RawVoucher, "id" | "date" | "type" | "number" | "narration" | "reference" | "entries" | "items"> & { details?: VoucherDetails | null }, ledger: string): TallyVoucher {
   const own = v.entries.filter((e) => e.ledger === ledger);
   return {
     id: v.id, date: v.date, type: v.type, number: v.number, narration: v.narration, reference: v.reference,
@@ -103,6 +172,7 @@ export function asPartyVoucher(v: Pick<RawVoucher, "id" | "date" | "type" | "num
     items: v.items,
     lines: v.entries.filter((e) => e.ledger !== ledger).map((e) => ({ ledger: e.ledger, amount: e.amount })),
     bills: own.flatMap((e) => e.bills),
+    details: v.details ?? undefined,
   };
 }
 
