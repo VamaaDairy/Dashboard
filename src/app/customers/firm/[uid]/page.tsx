@@ -10,11 +10,13 @@ import {
 import { userFromToken } from "@/lib/access-server";
 import { CUSTOMER_KINDS, firmOrders, firmProfile, servedFirms } from "@/lib/customers";
 import { firmExtras, firmMore, type FirmExtras, type TimelineItem } from "@/lib/profiles";
+import { LEDGER_MONTHS, distLedger, type DistLedger } from "@/lib/distributor/ledger";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 const LOGIN: Record<string, string> = { distributor: "Distributor app", retailer: "Retailer app", salesman: "Sales officer" };
-const TABS = ["overview", "sales", "prices", "network", "accounts", "activity"] as const;
+const TABS = ["overview", "ledger", "sales", "prices", "network", "accounts", "activity"] as const;
 const SOURCE: Record<string, string> = { list: "Own price list", channel: "Channel price", product: "Base DP" };
 type Tab = (typeof TABS)[number];
 
@@ -23,7 +25,7 @@ type Tab = (typeof TABS)[number];
  * header and key numbers, then activity in tabs (overview, orders and money, network, accounts and records,
  * history) beside a column with their contact, business and sales details.
  */
-export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string }> }) {
   const { uid } = await params;
   const sp = await searchParams;
   const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
@@ -33,8 +35,11 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   const [orders, served, x] = await Promise.all([
     firmOrders(uid),
     f.kind !== "retailers" ? servedFirms(uid) : Promise.resolve([]),
-    firmExtras(uid, { name: f.name, phone: f.phone, tallyLedger: f.routeParty?.tallyLedger ?? null }),
+    firmExtras(uid, { name: f.name, phone: f.phone, tallyLedger: f.tallyName }),
   ]);
+  // their account in Tally, read only when the Ledger tab is open
+  const months = (LEDGER_MONTHS as readonly number[]).includes(Number(sp.months)) ? Number(sp.months) : 3;
+  const ledger = tab === "ledger" && f.tallyName ? await distLedger(f.tallyName, months) : null;
   const more = await firmMore(uid, f.name);
   const kind = CUSTOMER_KINDS.find((k) => k.key === f.kind);
   const map = f.lat && f.lng ? `https://www.google.com/maps/search/?api=1&query=${f.lat},${f.lng}` : null;
@@ -65,6 +70,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
     <>
       <Tabs base={base} on={tab} tabs={[
         { key: "overview", label: "Overview" },
+        { key: "ledger", label: "Ledger (Tally)" },
         { key: "sales", label: "Orders & money", count: x.stats.orders },
         { key: "prices", label: "Prices", count: more.prices.length },
         { key: "network", label: serves ? "Network" : "Served by", count: serves ? x.network.total : undefined },
@@ -84,6 +90,8 @@ export default async function FirmProfilePage({ params, searchParams }: { params
           <PhotoStrip kind="outlet" refId={f.uid} label="Outlet photos (from the app)" />
         </>
       ) : null}
+
+      {tab === "ledger" ? <TallyLedger name={f.tallyName} ledger={ledger} months={months} base={`${base}?tab=ledger`} /> : null}
 
       {tab === "sales" ? (
         <>
@@ -259,7 +267,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
         ["Route (beat)", f.route],
         ["Price list", f.priceList ?? "Standard prices"],
         ["Route orders", f.routeParty ? `${f.routeParty.name}${f.routeParty.route ? ` · ${f.routeParty.route}` : ""}` : null],
-        ["Tally ledger", f.routeParty?.tallyLedger],
+        ["Tally ledger", f.tallyName ? <A href={`${base}?tab=ledger`}>{f.tallyName}</A> : null],
       ] },
       { title: "Business", rows: [
         ["Channel", f.channel],
@@ -315,6 +323,58 @@ function Products({ rows }: { rows: FirmExtras["products"] }) {
         </tr>
       ))}
     </Table>
+  );
+}
+
+const LEDGER_KIND: Record<string, string> = { sales: "Bill", receipt: "Payment", "credit note": "Credit note", "c/note": "Credit note", "debit note": "Debit note", "d/note": "Debit note", journal: "Adjustment" };
+const owedText = (v: number) => (v < -0.005 ? `${rs(-v)} advance` : rs(v));
+const readTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Their account as Tally keeps it: what is owed now, the period at a glance, and every bill, payment, credit note
+ * and adjustment with the balance after it, newest first. Read from Tally (nothing written); the last copy shows when
+ * Tally can't be reached.
+ */
+function TallyLedger({ name, ledger, months, base }: { name: string | null; ledger: DistLedger | null; months: number; base: string }) {
+  if (!name) return <Card title="Ledger (Tally)"><Empty>No Tally name is set for this customer, so its Tally ledger can&apos;t be read. Add it with Edit (Tally name).</Empty></Card>;
+  const periods = (
+    <div className="flex gap-4 text-[13px]">
+      {LEDGER_MONTHS.map((m) => (
+        <Link key={m} href={`${base}&months=${m}`} scroll={false}
+          className={cn(m === months ? "font-medium text-foreground" : "text-tertiary-foreground hover:text-foreground")}>
+          {m === 1 ? "This month" : m === 12 ? "1 year" : `${m} months`}
+        </Link>
+      ))}
+    </div>
+  );
+  if (!ledger) return <Card title="Ledger (Tally)" note={name} action={periods}><Empty>Tally can&apos;t be reached right now, and this ledger hasn&apos;t been read before. Try again once Tally is open on the server.</Empty></Card>;
+  const rows = [...ledger.entries].reverse();
+  return (
+    <>
+      <Stats items={[
+        { label: ledger.closing < -0.005 ? "Paid in advance" : "Outstanding", value: rs(Math.abs(ledger.closing)), note: ledger.stale ? `Tally off · as on ${readTime(ledger.readAt)}` : `Tally · ${readTime(ledger.readAt)}` },
+        { label: "Opening", value: owedText(ledger.opening), note: day(ledger.from) ?? undefined },
+        { label: "Billed", value: rs(ledger.totals.debit), note: `${ledger.entries.filter((e) => e.debit > 0).length} entries` },
+        { label: "Paid & credited", value: rs(ledger.totals.credit), note: `${ledger.entries.filter((e) => e.credit > 0).length} entries` },
+        { label: "Closing", value: owedText(ledger.closing), note: day(ledger.to) ?? undefined },
+      ]} />
+      <Card title="Ledger (Tally)" note={name} action={periods}>
+        {rows.length ? (
+          <Table head={["Date", "Entry", "Particulars", "Debit", "Credit", "Balance"]} right={[3, 4, 5]}>
+            {rows.map((e, i) => (
+              <tr key={i}>
+                <td className={`${td} whitespace-nowrap`}>{day(e.date)}</td>
+                <td className={td}>{LEDGER_KIND[e.type.toLowerCase()] ?? e.type}</td>
+                <td className={`${td} text-foreground/70`}>{e.particulars || ""}</td>
+                <td className={tdNum}>{e.debit ? rs(e.debit) : ""}</td>
+                <td className={tdNum}>{e.credit ? rs(e.credit) : ""}</td>
+                <td className={`${tdNum} text-foreground/70`}>{owedText(e.balance)}</td>
+              </tr>
+            ))}
+          </Table>
+        ) : <Empty>Nothing in this period.</Empty>}
+      </Card>
+    </>
   );
 }
 
