@@ -277,16 +277,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
         ["Email", f.email ? <a href={`mailto:${f.email}`} className="hover:underline">{f.email}</a> : null],
         ["Address", [f.address, f.area, f.city, f.district, f.state, f.pincode].filter(Boolean).join(", ")],
       ] },
-      { title: "Sales", rows: [
-        ["Served by", f.servedBy ? <A href={`/customers/firm/${f.servedBy.uid}`}>{f.servedBy.name}</A> : null],
-        ["Sales officer", f.salesOfficer ? <>{x.salesOfficerUid ? <A href={`/employees/staff/${x.salesOfficerUid}`}>{f.salesOfficer}</A> : f.salesOfficer}{f.salesOfficerPhone ? <span className="text-tertiary-foreground">, {f.salesOfficerPhone}</span> : null}</> : null],
-        ["Route (beat)", f.route],
-        ["Price list", f.priceList ?? "Standard prices"],
-        ["Route orders", f.routeParty ? `${f.routeParty.name}${f.routeParty.route ? ` · ${f.routeParty.route}` : ""}` : null],
-        ["Tally ledger", f.tallyName ? <A href={`${base}?tab=ledger`}>{f.tallyName}</A> : null],
-      ] },
       { title: "Business", rows: [
-        ["Channel", f.channel],
         ["Type / class", [f.type, f.class].filter(Boolean).join(" / ")],
         ["GSTIN", f.gstin, true],
         ["PAN", f.pan, true],
@@ -312,6 +303,18 @@ export default async function FirmProfilePage({ params, searchParams }: { params
             <Link href={`/customers/firm/${f.uid}/edit`} className={buttonVariants({ variant: "outline" })}>Edit</Link>
           </>}
         />
+        <AtAGlance items={[
+          ["Sales officer", f.salesOfficer ? <>{x.salesOfficerUid ? <A href={`/employees/staff/${x.salesOfficerUid}`}>{f.salesOfficer}</A> : f.salesOfficer}{f.salesOfficerPhone ? <span className="text-tertiary-foreground"> · {f.salesOfficerPhone}</span> : null}</> : null],
+          ["Managed by", !f.servedBy || f.servedBy.company
+            ? "Vamaa Dairy (direct)"
+            : <><A href={`/customers/firm/${f.servedBy.uid}`}>{f.servedBy.name}</A>{f.servedBy.channel ? <span className="text-tertiary-foreground"> · {title(f.servedBy.channel)}</span> : null}</>],
+          ["Beat", f.route],
+          ["Delivery route", f.routeParty?.route ?? null],
+          ["Channel", f.channel ? title(f.channel) : null],
+          ["Price list", f.priceList ?? "Standard prices"],
+          ["Tally ledger", f.tallyName ? <A href={`${base}?tab=ledger`}>{f.tallyName}</A> : null],
+          ["Route orders party", f.routeParty?.name ?? null],
+        ]} />
         <Stats items={[
           { label: "Ordered, all time", value: rsShort(x.stats.value), note: `${x.stats.orders.toLocaleString("en-IN")} orders` },
           { label: "Last 90 days", value: rsShort(x.stats.value90), note: `${x.stats.orders90} orders` },
@@ -605,5 +608,21 @@ function Timeline({ rows }: { rows: TimelineItem[] }) {
         );
       })}
     </ol>
+  );
+}
+
+const title = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** Who handles this customer, at a glance under the header: label above value; a missing one says "Not set". */
+function AtAGlance({ items }: { items: Array<[string, React.ReactNode]> }) {
+  return (
+    <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+      {items.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-[12px] text-tertiary-foreground">{label}</dt>
+          <dd className="mt-0.5 truncate text-[14px] font-medium text-foreground">{value ?? <span className="font-normal text-tertiary-foreground">Not set</span>}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
