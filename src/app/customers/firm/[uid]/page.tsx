@@ -11,6 +11,7 @@ import {
 } from "@/components/profile/parts";
 import { userFromToken } from "@/lib/access-server";
 import { CUSTOMER_KINDS, firmOrders, firmProfile, servedFirms } from "@/lib/customers";
+import { chainOf } from "@/lib/customers/chains";
 import { firmExtras, firmMore, type FirmExtras, type TimelineItem } from "@/lib/profiles";
 import { LEDGER_MONTHS, distLedger, type DistLedger } from "@/lib/distributor/ledger";
 import type { TallyVoucher, VoucherParty } from "@/lib/tally/vouchers";
@@ -45,6 +46,8 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   const months = (LEDGER_MONTHS as readonly number[]).includes(Number(sp.months)) ? Number(sp.months) : 3;
   const ledger = tab === "ledger" && f.tallyName ? await distLedger(f.tallyName, months) : null;
   const more = await firmMore(uid, f.name);
+  // one store of a chain (several stores billed to one Tally ledger)
+  const storeChain = await chainOf(uid);
   const kind = CUSTOMER_KINDS.find((k) => k.key === f.kind);
   const map = f.lat && f.lng ? `https://www.google.com/maps/search/?api=1&query=${f.lat},${f.lng}` : null;
   const orderHref = (o: { uid: string }) => `/app-orders/${f.kind === "retailers" ? "retailers" : "distributors"}/${o.uid}`;
@@ -304,6 +307,13 @@ export default async function FirmProfilePage({ params, searchParams }: { params
             <Link href={`/customers/firm/${f.uid}/edit`} className={buttonVariants({ variant: "outline" })}>Edit</Link>
           </>}
         />
+        {storeChain ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border px-4 py-3 text-[13px]">
+            <span className="font-medium text-foreground">One of {storeChain.stores} stores of {storeChain.ledger}</span>
+            <span className="text-foreground/70">Billed together: each store&apos;s bill goes to this ledger</span>
+            <A href={`/customers/chain/${encodeURIComponent(storeChain.ledger)}`} className="ml-auto">See all stores →</A>
+          </div>
+        ) : null}
         <AtAGlance items={[
           ["Sales officer", f.salesOfficer ? <>{x.salesOfficerUid ? <A href={`/employees/staff/${x.salesOfficerUid}`}>{f.salesOfficer}</A> : f.salesOfficer}{f.salesOfficerPhone ? <span className="text-tertiary-foreground"> · {f.salesOfficerPhone}</span> : null}</> : null],
           ["Managed by", !f.servedBy || f.servedBy.company
