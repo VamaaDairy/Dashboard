@@ -14,17 +14,21 @@ export interface DayPin { lat: number; lng: number; name: string; state: keyof t
  * A sales officer's day: the route their phone recorded, where they punched in and out, and each assigned party as a
  * dot coloured by what happened there (named when visited or ordered; every dot's name shows on tap).
  */
-export function SalesDayMap({ track, pins, punchIn, punchOut }: {
+export function SalesDayMap({ track, pins, punchIn, punchOut, planned = [], height = "460px" }: {
   track: Array<{ lat: number; lng: number }>;
   pins: DayPin[];
   punchIn: { lat: number; lng: number; time: string } | null;
   punchOut: { lat: number; lng: number; time: string } | null;
+  /** the route they should walk (their beats' stores in walking order), drawn dashed */
+  planned?: Array<{ lat: number; lng: number }>;
+  height?: string;
 }) {
   const path = useMemo<LngLat[][]>(() => (track.length ? [track.map((p) => [p.lng, p.lat] as LngLat)] : []), [track]);
+  const plan = useMemo<LngLat[] | null>(() => (planned.length > 1 ? planned.map((p) => [p.lng, p.lat] as LngLat) : null), [planned]);
   const markers = useMemo<MapMarker[]>(() => [
     ...pins.map((p) => ({ lat: p.lat, lng: p.lng, color: STATE_COLOUR[p.state], label: p.state === "not_visited" ? "" : p.name, popup: `${p.name} · ${p.note}` })),
     ...(punchIn ? [{ lat: punchIn.lat, lng: punchIn.lng, color: "#111827", label: `Punched in ${punchIn.time}`, popup: `Punched in at ${punchIn.time}` }] : []),
     ...(punchOut ? [{ lat: punchOut.lat, lng: punchOut.lng, color: "#111827", label: `Punched out ${punchOut.time}`, popup: `Punched out at ${punchOut.time}` }] : []),
   ], [pins, punchIn, punchOut]);
-  return <RouteMap track={path} markers={markers} height="460px" plain />;
+  return <RouteMap track={path} planned={plan} markers={markers} height={height} plain />;
 }

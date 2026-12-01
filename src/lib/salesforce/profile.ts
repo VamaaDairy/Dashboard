@@ -1,6 +1,111 @@
 import "server-only";
 import { one, query } from "@/lib/db";
 import { trail, type TrailPoint } from "@/lib/employee/admin";
+import { walkedOn } from "@/lib/salesforce";
+import { IS_SALES } from "@/lib/salesforce/targets";
+
+// ---------------------------------------------------------------- the planned route
+
+export interface PlannedStop { uid: string; name: string; beat: string; lat: number; lng: number; visited: boolean }
+
+/**
+ * The route the officer should walk on `date`: the stores of every beat of theirs set for that weekday, in a sensible
+ * walking order (nearest next, from where they punched in, else from the first store). Stores without a saved location
+ * cannot be placed and are counted apart.
+ */
+export async function plannedRoute(staffUid: string, date: string): Promise<{ beats: string[]; stops: PlannedStop[]; unplaced: number }> {
+  const wd = (await one<{ d: number }>(`select extract(dow from $1::date)::int as d`, [date]))!.d;
+  const beats = (await query<{ uid: string; name: string; day: string | null }>(
+    `select b.uid, b.beat_name as name, nullif(trim(b.day_of_visit), '') as day from fp_beat b
+      where coalesce(b.status, 1) <> 0
+        and (b.staff_uid = $1 or exists (select 1 from fp_staff_beat sb where sb.beat_uid = b.uid and sb.staff_uid = $1 and sb.unassigned_date is null and coalesce(sb.status, 1) <> 0))`,
+    [staffUid],
+  )).filter((b) => walkedOn(b.day, wd));
+  if (!beats.length) return { beats: [], stops: [], unplaced: 0 };
+  const [stores, start, visited] = await Promise.all([
+    query<{ uid: string; name: string; beat: string; lat: number | null; lng: number | null }>(
+      `select f.uid, f.name, b.beat_name as beat, nullif(f.latitude, 0)::float as lat, nullif(f.longitude, 0)::float as lng
+         from fp_firm f join fp_beat b on b.uid = f.beat_uid where f.beat_uid = any($1::uuid[]) and f.active = 1`,
+      [beats.map((b) => b.uid)],
+    ),
+    one<{ lat: number | null; lng: number | null }>(`select start_lat as lat, start_lng as lng from sf_day where staff_uid = $1 and work_date = $2`, [staffUid, date]),
+    query<{ firm: string }>(`select distinct firm_uid::text as firm from sf_visit where staff_uid = $1 and work_date = $2`, [staffUid, date]),
+  ]);
+  const seen = new Set(visited.map((v) => v.firm));
+  const placed = stores.filter((s) => s.lat !== null && s.lng !== null) as Array<{ uid: string; name: string; beat: string; lat: number; lng: number }>;
+  // nearest next, from the punch-in point
+  const left = [...placed];
+  const out: PlannedStop[] = [];
+  let at = start?.lat != null && start.lng != null ? { lat: start.lat, lng: start.lng } : left[0] ? { lat: left[0].lat, lng: left[0].lng } : null;
+  while (left.length && at) {
+    let best = 0, bestD = Infinity;
+    for (let i = 0; i < left.length; i++) {
+      const d = (left[i].lat - at.lat) ** 2 + ((left[i].lng - at.lng) * Math.cos((at.lat * Math.PI) / 180)) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    const s = left.splice(best, 1)[0];
+    out.push({ ...s, visited: seen.has(s.uid) });
+    at = s;
+  }
+  return { beats: beats.map((b) => b.name), stops: out, unplaced: stores.length - placed.length };
+}
+
+// ---------------------------------------------------------------- everyone's day
+
+export interface TeamDayRow {
+  uid: string;
+  name: string;
+  designation: string | null;
+  manager: string | null;
+  dayStarted: string | null;
+  dayEnded: string | null;
+  start: { lat: number; lng: number } | null;
+  last: { lat: number; lng: number; at: string } | null;
+  pings: number;
+  visits: number;
+  verified: number;
+  /** distinct assigned distributors visited */
+  distributorsVisited: number;
+  distributors: number;
+  orders: number;
+  value: number;
+}
+
+/** Every sales-team member's day on `date`: punch in/out, visits (on location), distributors covered, orders booked. */
+export async function teamDay(date: string): Promise<TeamDayRow[]> {
+  const rows = await query<TeamDayRow & { slat: number | null; slng: number | null; llat: number | null; llng: number | null; lat_at: string | null }>(
+    `select s.uid, trim(concat_ws(' ', s.first_name, s.last_name)) as name, dg.designation, trim(concat_ws(' ', m.first_name, m.last_name)) as manager,
+            sd.started_at as "dayStarted", sd.ended_at as "dayEnded", sd.start_lat as slat, sd.start_lng as slng,
+            loc.lat as llat, loc.lng as llng, loc.recorded_at as lat_at,
+            (select count(*)::int from sf_location l where l.staff_uid = s.uid and (l.recorded_at at time zone 'Asia/Kolkata')::date = $1) as pings,
+            (select count(*)::int from sf_visit v where v.staff_uid = s.uid and v.work_date = $1) as visits,
+            (select count(*)::int from sf_visit v where v.staff_uid = s.uid and v.work_date = $1 and v.verified) as verified,
+            (select count(distinct v.firm_uid)::int from sf_visit v join fp_firm f on f.uid = v.firm_uid left join fp_channel ch on ch.uid = f.channel_uid
+              where v.staff_uid = s.uid and v.work_date = $1 and f.sales_contact_uid = s.uid and coalesce(upper(ch.channel_code), '') <> 'RT') as "distributorsVisited",
+            (select count(*)::int from fp_firm f left join fp_channel ch on ch.uid = f.channel_uid
+              where f.sales_contact_uid = s.uid and f.active = 1 and coalesce(upper(ch.channel_code), '') <> 'RT') as distributors,
+            (select count(*)::int from fp_booking_order b where b.app_kind = 'salesman' and b.staff_uid = s.uid
+               and (b.booking_time at time zone 'Asia/Kolkata')::date = $1 and lower(coalesce(b.status, '')) not in ('cancelled', 'rejected')) as orders,
+            (select coalesce(sum(b.total_cost), 0)::float from fp_booking_order b where b.app_kind = 'salesman' and b.staff_uid = s.uid
+               and (b.booking_time at time zone 'Asia/Kolkata')::date = $1 and lower(coalesce(b.status, '')) not in ('cancelled', 'rejected')) as value
+       from fp_staff s
+       left join fp_designation dg on dg.uid = s.designation_uid
+       left join fp_staff m on m.uid = s.reporting_manager_uid
+       left join sf_day sd on sd.staff_uid = s.uid and sd.work_date = $1
+       left join lateral (select lat, lng, recorded_at from sf_location l where l.staff_uid = s.uid and (l.recorded_at at time zone 'Asia/Kolkata')::date = $1
+                           order by recorded_at desc limit 1) loc on true
+      where s.active = 1 and ${IS_SALES("s")}
+      order by (sd.started_at is null), name`,
+    [date],
+  );
+  const iso = (v: string | null) => (v ? new Date(v).toISOString() : null);
+  return rows.map(({ slat, slng, llat, llng, lat_at, ...r }) => ({
+    ...r,
+    dayStarted: iso(r.dayStarted), dayEnded: iso(r.dayEnded),
+    start: slat != null && slng != null ? { lat: slat, lng: slng } : null,
+    last: llat != null && llng != null ? { lat: llat, lng: llng, at: iso(lat_at)! } : null,
+  }));
+}
 
 /**
  * One sales officer's day for their profile and the app's parties map: where they punched in and out, the route their

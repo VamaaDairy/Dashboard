@@ -93,7 +93,7 @@ export interface SfDay {
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 /** Whether a beat's day-of-visit text ("Monday", "MON", "Mon, Thu") includes this weekday; a beat with no day is walked every day. */
-function walkedOn(day: string | null, weekday: number): boolean {
+export function walkedOn(day: string | null, weekday: number): boolean {
   const d = (day ?? "").toLowerCase().trim();
   if (!d) return true;
   return d.split(/[^a-z]+/).filter(Boolean).some((p) => p.slice(0, 3) === DAYS[weekday]);

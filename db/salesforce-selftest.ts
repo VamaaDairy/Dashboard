@@ -86,8 +86,15 @@ const codeFromSms = () => /\b(\d{6})\b(?!.*\b\d{6}\b)/.exec(lastSms.split(": ").
         [from, value, status, appKind, staffUid],
       ))!.uid;
       made.orders.push(uid);
+      // one line, its product taking turns so the product / category cuts have something to split
+      const prod = products[made.orders.length % products.length];
+      await query(
+        `insert into fp_booking_order_item (mrp, selling_price, quantity, stock, total_cost, booking_order_uid, product_uid) values ($1, $1, 2, 0, $2, $3, $4)`,
+        [value / 2, value, uid, prod.uid],
+      );
       return uid;
     };
+    const products = await query<{ uid: string; sku: string }>(`select uid, sku_code as sku from fp_product where active = 1 order by sku_code limit 2`);
     await order(d1, 1000, "distributor", null);          // placed by the distributor in its app
     await order(d2, 2500, "salesman", so1);               // booked by the officer
     await order(d1, 999, "distributor", null, "Cancelled"); // cancelled: never counts
@@ -133,6 +140,33 @@ const codeFromSms = () => /\b(\d{6})\b(?!.*\b\d{6}\b)/.exec(lastSms.split(": ").
     check(withR.parties.some((x) => x.uid === r1 && x.retail && !!x.parent), "retailers come along when asked, with their distributor");
     check(partyState(true, false) === "visited" && partyState(false, false) === "not_visited", "pin states");
 
+    // ---- sales, every way
+    const { salesReport } = await import("@/lib/salesforce/report");
+    const { teamDay, plannedRoute } = await import("@/lib/salesforce/profile");
+    const today = (await one<{ d: string }>(`select (now() at time zone 'Asia/Kolkata')::date::text as d`))!.d;
+    const base = { from: today, to: today, officer: so1 } as const;
+    const byDist = await salesReport({ ...base, kind: "distributor" }, "distributor");
+    check(byDist.total.value === 3500 && byDist.rows.length === 2, `officer A's distributor sales by distributor (${byDist.total.value} over ${byDist.rows.length})`);
+    const byProduct = await salesReport({ ...base, kind: "distributor" }, "product");
+    const byCategory = await salesReport({ ...base, kind: "distributor" }, "category");
+    const byDay = await salesReport({ ...base, kind: "distributor" }, "day");
+    check(byProduct.total.value === 3500 && byCategory.rows.reduce((a, r) => a + r.value, 0) === 3500 && byDay.rows[0]?.value === 3500,
+      "the product, category and day cuts add up to the same total");
+    const placed = await salesReport({ ...base, kind: "distributor" }, "placedBy");
+    check(placed.rows.find((r) => r.key === "officer")?.value === 2500 && placed.rows.find((r) => r.key === "party")?.value === 1000, "the placed-by cut splits officer and party");
+    const retail = await salesReport({ ...base, kind: "retailer" }, "distributor");
+    check(retail.total.value === 400 && retail.rows[0]?.key === d1, "a retailer's order sits under the distributor that serves it");
+    const oneDist = await salesReport({ ...base, kind: "all", firm: d1 }, "retailer");
+    check(oneDist.total.value === 1400, `a distributor's filter includes its retailers' orders (${oneDist.total.value})`);
+    const everyone = await salesReport({ from: today, to: today, kind: "distributor" }, "officer");
+    check(everyone.rows.find((r) => r.key === so1)?.value === 3500 && everyone.rows.find((r) => r.key === so2)?.value === 700, "the officer cut credits each officer once");
+    const td = await teamDay(today);
+    const a = td.find((x) => x.uid === so1);
+    check(!!a && a.visits === 1 && a.verified === 1 && a.distributorsVisited === 1 && a.distributors === 2, `the team's day: visits and distributors covered (${a?.visits}, ${a?.distributorsVisited} of ${a?.distributors})`);
+    check(!td.some((x) => x.uid === clerk), "staff outside the sales team are not on the field-activity list");
+    const noBeat = await plannedRoute(so1, today);
+    check(noBeat.beats.length === 0 && noBeat.stops.length === 0, "no beat, no planned route");
+
     // ---- sign-up
     await sendEmployeeOtp(`70${tag}02`);
     const r = await verifyEmployee(`70${tag}02`, codeFromSms(), { name: "Someone" }, null);
@@ -157,6 +191,7 @@ const codeFromSms = () => /\b(\d{6})\b(?!.*\b\d{6}\b)/.exec(lastSms.split(": ").
     await query(`delete from emp_login where staff_uid = any($1::uuid[])`, [made.staff]).catch(() => null);
     await query(`delete from emp_signup where phone = any($1) or id = any($2)`, [made.phones, made.signups]).catch(() => null);
     await query(`delete from emp_otp where phone = any($1)`, [made.phones]).catch(() => null);
+    await query(`delete from fp_booking_order_item where booking_order_uid = any($1::uuid[])`, [made.orders]);
     await query(`delete from fp_booking_order where uid = any($1::uuid[])`, [made.orders]);
     await query(`delete from sf_visit where staff_uid = any($1::uuid[])`, [made.staff]);
     await query(`delete from sf_target_log where staff_uid = any($1::uuid[])`, [made.staff]);

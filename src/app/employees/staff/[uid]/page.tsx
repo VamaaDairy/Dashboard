@@ -15,11 +15,14 @@ import { employeeExtras, employeeMore, type OrderLine } from "@/lib/profiles";
 import { isSales } from "@/lib/salesforce/targets";
 import { beatsOf } from "@/lib/salesforce/profile";
 import { Designation } from "@/components/salesforce/parts";
-import { SalesTab } from "./sales-tab";
+import { OfficerDay, SalesCut, TargetSection } from "@/components/salesforce/sections";
+import { GROUPS, type Group } from "@/lib/salesforce/report";
 
 export const dynamic = "force-dynamic";
 
-const TABS = ["sales", "overview", "team", "customers", "hr", "access", "activity"] as const;
+// the sales team gets three of their own, first: their field activity, their target, and their sales every way
+const SALES_TABS = ["field", "target", "sales"] as const;
+const TABS = [...SALES_TABS, "overview", "team", "customers", "hr", "access", "activity"] as const;
 type Tab = (typeof TABS)[number];
 const time = (d: Date | string) => new Date(d).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 
@@ -27,16 +30,17 @@ const time = (d: Date | string) => new Date(d).toLocaleTimeString("en-IN", { tim
  * One employee, laid out like a detail page: header and key numbers, then activity in tabs (overview, team,
  * customers and sales, logins and access, history) beside a column with their personal and job details.
  */
-export default async function EmployeeProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; date?: string; retailers?: string }> }) {
+export default async function EmployeeProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; date?: string; retailers?: string; by?: string; from?: string; to?: string; kind?: string; firm?: string; product?: string; category?: string }> }) {
   const { uid } = await params;
   const sp = await searchParams;
   const e = await employeeProfile(uid);
   if (!e) notFound();
-  // sales-team people open on their Sales view: activity, target, the day on the map
+  // sales-team people open on their field activity; their target and sales are tabs of their own
   const sales = await isSales(uid);
   const asked = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : null;
-  const tab: Tab = asked === "sales" && !sales ? "overview" : asked ?? (sales ? "sales" : "overview");
+  const tab: Tab = asked && (SALES_TABS as readonly string[]).includes(asked) && !sales ? "overview" : asked ?? (sales ? "field" : "overview");
   const beats = sales ? await beatsOf(uid) : [];
+  const todayIst = (await one<{ d: string }>(`select (now() at time zone 'Asia/Kolkata')::date::text as d`))!.d;
   const me = await userFromToken((await cookies()).get("session")?.value);
   const canEdit = !!me && atLeast(levelFor(me, "employees"), "edit");
   const isOwner = me?.role === "owner";
@@ -56,7 +60,7 @@ export default async function EmployeeProfilePage({ params, searchParams }: { pa
   const main = (
     <>
       <Tabs base={base} on={tab} tabs={[
-        ...(sales ? [{ key: "sales", label: "Sales" }] : []),
+        ...(sales ? [{ key: "field", label: "Field activity" }, { key: "target", label: "Target" }, { key: "sales", label: "Sales" }] : []),
         { key: "overview", label: "Overview" },
         { key: "team", label: "Team", count: x.team.total },
         { key: "customers", label: "Customers & sales", count: x.customers.total },
@@ -65,7 +69,59 @@ export default async function EmployeeProfilePage({ params, searchParams }: { pa
         { key: "activity", label: "Activity", count: x.history.length + (isOwner ? more.dashboardActions.total : 0) },
       ]} />
 
-      {tab === "sales" ? <SalesTab uid={e.uid} base={base} date={sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : null} retailers={sp.retailers === "1"} /> : null}
+      {tab === "field" ? (
+        <OfficerDay uid={e.uid} date={sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : null} retailers={sp.retailers === "1"}
+          href={(p) => {
+            const q = new URLSearchParams();
+            const d = p.date !== undefined ? p.date : sp.date ?? null;
+            if (d) q.set("date", d);
+            if (p.retailers ?? sp.retailers === "1") q.set("retailers", "1");
+            const t = q.toString();
+            return t ? `${base}?${t}` : base;
+          }} />
+      ) : null}
+
+      {tab === "target" ? <TargetSection uid={e.uid} /> : null}
+
+      {tab === "sales" ? (() => {
+        // their sales, every way: their distributors' (or retailers') orders, this month unless dates are given
+        const DATE = /^\d{4}-\d{2}-\d{2}$/;
+        const now = todayIst;
+        const from = sp.from && DATE.test(sp.from) ? sp.from : `${now.slice(0, 8)}01`;
+        const to = sp.to && DATE.test(sp.to) ? sp.to : now;
+        const kind = sp.kind === "retailer" || sp.kind === "all" ? sp.kind : "distributor";
+        const by: Group = (GROUPS as readonly string[]).includes(sp.by ?? "") && sp.by !== "officer" ? (sp.by as Group) : "distributor";
+        const cur: Record<string, string | null> = { tab: "sales", from, to, kind, by, firm: sp.firm ?? null, product: sp.product ?? null, category: sp.category ?? null };
+        const href = (patch: Record<string, string | null>) => {
+          const q = new URLSearchParams();
+          for (const [k, v] of Object.entries({ ...cur, ...patch })) if (v) q.set(k, v);
+          return `${base}?${q.toString()}`;
+        };
+        return (
+          <Card title="Sales" note={`${from} to ${to} · their distributors' orders and the orders they booked`}
+            action={<A href={`/salesforce/sales?officer=${e.uid}&from=${from}&to=${to}&kind=${kind}`} className="text-[13px]">Open in Sales →</A>}>
+            <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px]">
+              {(["distributor", "retailer", "all"] as const).map((k) => (
+                <Link key={k} href={href({ kind: k })} className={`rounded-lg border px-2.5 py-1 ${k === kind ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted"}`}>
+                  {k === "distributor" ? "Distributor orders" : k === "retailer" ? "Retailer orders" : "All"}
+                </Link>
+              ))}
+              <form action={base} className="ml-auto flex items-center gap-1.5">
+                <input type="hidden" name="tab" value="sales" />
+                <input type="hidden" name="kind" value={kind} />
+                <input type="hidden" name="by" value={by} />
+                <input type="date" name="from" defaultValue={from} className="h-8 rounded-md border border-border bg-background px-2" />
+                <span className="text-foreground/60">to</span>
+                <input type="date" name="to" defaultValue={to} className="h-8 rounded-md border border-border bg-background px-2" />
+                <button className="h-8 rounded-md border border-border px-2.5 hover:bg-muted">Show</button>
+              </form>
+              {sp.firm || sp.product || sp.category ? <Link href={href({ firm: null, product: null, category: null })} className="text-foreground/60 hover:underline">Clear filters</Link> : null}
+            </div>
+            <SalesCut filter={{ from, to, kind, officer: e.uid, firm: sp.firm ?? null, product: sp.product ?? null, category: sp.category ?? null }} group={by} href={href}
+              drill={{ distributor: { key: "firm", next: "product" }, category: { key: "category", next: "product" }, product: { key: "product", next: "distributor" } }} />
+          </Card>
+        );
+      })() : null}
 
       {tab === "overview" ? (
         <>
