@@ -88,6 +88,7 @@ const customerMaster: NavItem = {
     { href: "/customers/super-stockists", key: "customers", label: "Super stockists" },
     { href: "/customers/distributors", key: "customers", label: "Distributors (GT / ATP)" },
     { href: "/customers/mfs", key: "customers", label: "MFS" },
+    { href: "/customers/chains", key: "customers", label: "Chains (many stores, one bill)" },
     { href: "/customers/institutions", key: "customers", label: "Institutions" },
     { href: "/customers/pt", key: "customers", label: "PT / Parlours" },
     { href: "/customers/retailers", key: "customers", label: "Retailers" },

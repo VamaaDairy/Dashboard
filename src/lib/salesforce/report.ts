@@ -29,6 +29,8 @@ export interface SalesFilter {
   product?: string | null;
   category?: string | null;
   placedBy?: PlacedBy | null;
+  /** only these customers (a chain's stores) */
+  stores?: string[] | null;
 }
 
 export interface SalesRow { key: string; label: string; sub: string | null; orders: number; qty: number; value: number }
@@ -80,6 +82,7 @@ export async function salesReport(f: SalesFilter, group: Group): Promise<SalesRe
   if (f.product) add((n) => `pr.sku_code = ${n}`, f.product);
   if (f.category) add((n) => `coalesce(nullif(trim(pr.category), ''), 'Other') = ${n}`, f.category);
   if (f.placedBy) add((n) => `${PLACED} = ${n}`, f.placedBy);
+  if (f.stores?.length) add((n) => `f.uid = any(${n}::uuid[])`, f.stores);
   const k = KEY[group];
   const [rows, totals] = await Promise.all([
     query<SalesRow>(

@@ -183,10 +183,13 @@ export async function TargetSection({ uid }: { uid: string }) {
 export const KIND_LABEL = { distributor: "Distributor orders", retailer: "Retailer orders", all: "All orders" } as const;
 
 /** One cut of sales as a table with bars, and each row a link that drills in (a distributor -> its products ...). */
-export async function SalesCut({ filter, group, href, drill }: {
+export async function SalesCut({ filter, group, href, drill, groups = GROUPS, labels = {} }: {
   filter: SalesFilter;
   group: Group;
   href: (patch: Record<string, string | null>) => string;
+  /** the cuts offered (all by default) and any renamed (a chain calls its retailer cut "Store") */
+  groups?: readonly Group[];
+  labels?: Partial<Record<Group, string>>;
   /** the filter a row of this cut sets when clicked, and the cut to show next */
   drill?: Partial<Record<Group, { key: string; next: Group }>>;
 }) {
@@ -201,16 +204,16 @@ export async function SalesCut({ filter, group, href, drill }: {
           {" "}· {s(r.total.orders, "order")} · {Math.round(r.total.qty).toLocaleString("en-IN")} units
         </div>
         <nav className="flex flex-wrap gap-1.5">
-          {GROUPS.map((g) => (
+          {groups.map((g) => (
             <Link key={g} href={href({ by: g })}
               className={cn("rounded-full border px-3 py-1 text-[13px]", g === group ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
-              {GROUP_LABEL[g]}
+              {labels[g] ?? GROUP_LABEL[g]}
             </Link>
           ))}
         </nav>
       </div>
       {r.rows.length ? (
-        <Table head={[GROUP_LABEL[group], "Orders", "Units", "Value", "Share"]} right={[1, 2, 3]}>
+        <Table head={[labels[group] ?? GROUP_LABEL[group], "Orders", "Units", "Value", "Share"]} right={[1, 2, 3]}>
           {r.rows.map((x) => (
             <tr key={x.key}>
               <td className={td}>
