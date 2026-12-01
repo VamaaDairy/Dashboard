@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Pill } from "@/components/cn/ui";
 import { CustomerTabs } from "@/components/customers/CustomerTabs";
+import { RowActions } from "@/components/masters/RowActions";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
 import { CUSTOMER_KINDS, FIRM_PAGE, customerCounts, firmFilterOptions, firmTypes, isCustomerKind, listFirms, servedBy, type FirmFilter, type FirmKind, type FirmRow } from "@/lib/customers";
@@ -158,7 +159,7 @@ export default async function CustomerListPage({ params, searchParams }: { param
                     <td className={`${td} num text-right`}>{f.value90 ? rs(f.value90) : null}</td>
                     <td className={`${td} whitespace-nowrap`}>{day(f.created)}</td>
                     <td className={td}>{f.active ? "Active" : "Inactive"}</td>
-                    {canAdd ? <td className={td}><Link href={`/customers/firm/${f.uid}/edit`} className="text-[13px] hover:underline">Edit</Link></td> : null}
+                    {canAdd ? <td className={td}><RowActions slug="distribution" id={f.uid} noun="customer" label={f.name} on={f.active} editHref={`/customers/firm/${f.uid}/edit`} noDelete /></td> : null}
                   </tr>
                 ))}
                 {firms.length === 0 ? <tr><td colSpan={canAdd ? 21 : 20} className="px-3 py-10 text-center text-muted-foreground">{narrowed || type ? "No customer matches." : `No ${info.label.toLowerCase()} yet.`}</td></tr> : null}
