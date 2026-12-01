@@ -1,5 +1,5 @@
 /**
- * Background jobs (src/lib/jobs.ts): subscription orders create themselves after the 9 PM cut-off (India) and today's
+ * Background jobs (src/lib/jobs.ts), and the Tally copy's sync (src/lib/tally/sync.ts, every minute): subscription orders create themselves after the 9 PM cut-off (India) and today's
  * are caught up if the server was down then; UPI Autopay notices and debits go out. Every 10 minutes.
  *
  * Each server process runs its own timer, but a run takes a database lock, so with several Dashboard copies only one
@@ -25,4 +25,19 @@ export async function register() {
   };
   g.__subscriptionTimer = setInterval(tick, 10 * 60 * 1000);
   setTimeout(tick, 30 * 1000);
+
+  // our copy of Tally (src/lib/tally/sync.ts): every minute, copy whatever changed in Tally. TALLY_SYNC=off stops it.
+  if (process.env.TALLY_SYNC === "off") return;
+  const t = globalThis as { __tallyTimer?: NodeJS.Timeout };
+  if (t.__tallyTimer) return;
+  const sync = async () => {
+    try {
+      const { runTallySync } = await import("@/lib/tally/sync");
+      await runTallySync();
+    } catch (e) {
+      console.error("[tally] run failed:", e instanceof Error ? e.message : e);
+    }
+  };
+  t.__tallyTimer = setInterval(sync, 60 * 1000);
+  setTimeout(sync, 45 * 1000);
 }

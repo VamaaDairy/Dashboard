@@ -1,15 +1,17 @@
 import "server-only";
 import { one, query } from "@/lib/db";
 import { fetchLedgerVouchers, getTree } from "@/lib/outstandings/tally";
-import { partyVouchers, type TallyVoucher } from "@/lib/tally/vouchers";
+import { asPartyVoucher, partyVouchers, type TallyVoucher, type VoucherBill, type VoucherItem } from "@/lib/tally/vouchers";
+import { syncStatus } from "@/lib/tally/sync";
 
 /**
- * A distributor's account as Tally keeps it, for the Gaia Distributors app: what it owes now, and every bill,
- * receipt, credit note and journal in the period with the running balance. Read from Tally on the server (export
- * requests only, nothing written), by the Tally name in the Customer Master.
+ * A customer's account as Tally keeps it (the profile's Ledger tab, the Gaia Distributors app): what it owes now, and
+ * every bill, receipt, credit note and journal in the period with the running balance and the voucher itself. By the
+ * Tally name in the Customer Master.
  *
- * Tally serves one request at a time, so the app's reads queue one behind another, and a ledger once read is kept
- * 15 minutes. When Tally can't be reached, the last copy is shown with when it was read.
+ * Read from our copy of Tally (src/lib/tally/sync.ts), which follows Tally within a minute and stays readable while
+ * Tally is closed. Until the copy reaches back to the start of the period (its first fill), it is read from Tally
+ * directly instead: one request at a time, a ledger once read kept 15 minutes, the last copy shown when Tally is off.
  */
 
 export interface LedgerEntry {
@@ -38,7 +40,7 @@ export interface DistLedger {
   closing: number;
   totals: { debit: number; credit: number };
   entries: LedgerEntry[];
-  /** when it was read from Tally */
+  /** when it was read from Tally (the copy: when it was last in step with Tally) */
   readAt: string;
   /** Tally couldn't be reached: this is the last copy */
   stale: boolean;
@@ -100,9 +102,75 @@ async function readFromTally(ledger: string, months: number): Promise<Omit<DistL
   return { ledger, months, from: ymd(from), to: ymd(to), opening, closing, totals: { debit, credit }, entries };
 }
 
-/** The ledger of [ledger] for the last [months] months (this month counts as one), from Tally or the last copy. */
+/** The ledger from our copy of Tally, or null when the copy doesn't have it (yet) for the whole period. */
+async function fromCopy(ledger: string, months: number): Promise<DistLedger | null> {
+  const now = new Date();
+  const from = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const [st, led] = await Promise.all([
+    syncStatus(),
+    one<{ closing: string }>(`select closing from tally_ledger where name = $1`, [ledger]),
+  ]);
+  if (!st.lastOk || !led || !st.copiedFrom || st.copiedFrom > ymd(from)) return null;
+  // every voucher on this ledger from the start of the period (later-dated ones too, so the opening comes out right)
+  const vs = await query<{ id: string; date: string; type: string; number: string | null; narration: string | null; reference: string | null }>(
+    `select v.id, to_char(v.date, 'YYYY-MM-DD') as date, v.type, v.number, v.narration, v.reference
+       from tally_voucher v
+      where v.date >= $2 and exists (select 1 from tally_voucher_entry e where e.voucher_id = v.id and e.ledger = $1)
+      order by v.date, v.id`,
+    [ledger, ymd(from)],
+  );
+  const ids = vs.map((v) => v.id);
+  const [entries, items, bills] = await Promise.all([
+    query<{ voucher_id: string; ledger: string; amount: string }>(`select voucher_id, ledger, amount from tally_voucher_entry where voucher_id = any($1::bigint[]) order by voucher_id, line`, [ids]),
+    query<{ voucher_id: string; item: string; qty: string | null; rate: string | null; discount: string; amount: string; batch: string | null }>(
+      `select voucher_id, item, qty, rate, discount, amount, batch from tally_voucher_item where voucher_id = any($1::bigint[]) order by voucher_id, line`, [ids]),
+    query<{ voucher_id: string; ledger: string; name: string; type: string | null; amount: string }>(
+      `select voucher_id, ledger, name, type, amount from tally_voucher_bill where voucher_id = any($1::bigint[]) order by voucher_id, line`, [ids]),
+  ]);
+  const group = <T extends { voucher_id: string }>(xs: T[]) => { const m = new Map<string, T[]>(); for (const x of xs) m.set(x.voucher_id, [...(m.get(x.voucher_id) ?? []), x]); return m; };
+  const eOf = group(entries), iOf = group(items), bOf = group(bills);
+  const vouchers = vs.map((v) => {
+    const own = (eOf.get(v.id) ?? []).map((e) => ({
+      ledger: e.ledger, amount: Number(e.amount),
+      bills: (bOf.get(v.id) ?? []).filter((b) => b.ledger === e.ledger).map((b): VoucherBill => ({ name: b.name, type: b.type ?? "", amount: Number(b.amount) })),
+    }));
+    // bills sit on their ledger line; give each line its own once
+    const seen = new Set<string>();
+    for (const e of own) { if (seen.has(e.ledger)) e.bills = []; seen.add(e.ledger); }
+    return asPartyVoucher({
+      id: Number(v.id), date: v.date, type: v.type, number: v.number ?? "", narration: v.narration ?? "", reference: v.reference ?? "",
+      entries: own,
+      items: (iOf.get(v.id) ?? []).map((i): VoucherItem => ({ name: i.item, qty: i.qty ?? "", rate: i.rate ?? "", discount: Number(i.discount), amount: Number(i.amount), batch: i.batch })),
+    }, ledger);
+  });
+  const closing = r2(Number(led.closing));
+  const later = vouchers.filter((v) => v.date > ymd(to)).reduce((s, v) => s + v.partyAmount, 0);
+  const inPeriod = vouchers.filter((v) => v.date <= ymd(to));
+  const moves = inPeriod.map((v) => ({
+    date: v.date, type: v.type,
+    // the other side, as Tally's ledger prints it: the biggest other line
+    particulars: [...v.lines].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))[0]?.ledger ?? "",
+    debit: v.partyAmount > 0 ? r2(v.partyAmount) : 0, credit: v.partyAmount < 0 ? r2(-v.partyAmount) : 0, voucher: v,
+  }));
+  const debit = r2(moves.reduce((a, x) => a + x.debit, 0)), credit = r2(moves.reduce((a, x) => a + x.credit, 0));
+  const atEnd = r2(closing - later);
+  const opening = r2(atEnd - (debit - credit));
+  let bal = opening;
+  return {
+    ledger, months, from: ymd(from), to: ymd(to), opening, closing: atEnd, totals: { debit, credit },
+    entries: moves.map((x) => ({ ...x, balance: (bal = r2(bal + x.debit - x.credit)) })),
+    readAt: new Date(st.lastOk).toISOString(),
+    // Tally has been unreachable since the copy last caught up
+    stale: !!st.lastErrorAt && new Date(st.lastErrorAt) > new Date(st.lastOk) && Date.now() - new Date(st.lastOk).getTime() > 3 * 60_000,
+  };
+}
+
+/** The ledger of [ledger] for the last [months] months (this month counts as one): from our copy of Tally, else Tally. */
 export async function distLedger(ledger: string, months: number): Promise<DistLedger | null> {
   const m = (LEDGER_MONTHS as readonly number[]).includes(months) ? months : 3;
+  const copy = await fromCopy(ledger, m).catch((e) => { console.error("ledger copy", ledger, e instanceof Error ? e.message : e); return null; });
+  if (copy) return copy;
   const kept = await one<{ data: DistLedger; read_at: Date }>(`select data, read_at from tally_ledger_cache where ledger = $1 and months = $2`, [ledger, m]);
   if (kept && Date.now() - new Date(kept.read_at).getTime() < KEEP_MS) return { ...kept.data, stale: false };
   try {

@@ -142,6 +142,25 @@ async function fetchTree(): Promise<DebtorTree> {
   return { fetchedAt: Date.now(), company: TALLY_COMPANY, groups, ledgers };
 }
 
+/** The Sundry Debtors tree from our copy of Tally; null when the copy is empty. fetchedAt: when it last matched Tally. */
+async function treeFromCopy(): Promise<DebtorTree | null> {
+  const { query, one } = await import("@/lib/db");
+  const st = await one<{ last_ok: Date | null }>(`select last_ok from tally_sync where id = 1`);
+  if (!st?.last_ok) return null;
+  const groups = await query<{ name: string; parent: string | null; closing: string }>(
+    `with recursive g as (select name, parent, closing from tally_group where name = $1
+                          union select t.name, t.parent, t.closing from tally_group t join g on t.parent = g.name)
+     select name, parent, closing from g`, [DEBTORS_ROOT]);
+  if (!groups.length) return null;
+  const ledgers = await query<{ name: string; parent: string; closing: string; email: string | null; phone: string | null }>(
+    `select name, parent, closing, email, phone from tally_ledger where parent = any($1::text[])`, [groups.map((g) => g.name)]);
+  return {
+    fetchedAt: new Date(st.last_ok).getTime(), company: TALLY_COMPANY,
+    groups: groups.map((g) => ({ name: g.name, parent: g.parent ?? "", balance: Number(g.closing) })),
+    ledgers: ledgers.map((l) => ({ name: l.name, parent: l.parent, balance: Number(l.closing), email: l.email ?? "", phone: l.phone ?? "" })),
+  };
+}
+
 const TTL_MS = 5 * 60_000;
 const cache = globalThis as unknown as { __osTree?: { at: number; tree: Promise<DebtorTree> } };
 
@@ -151,7 +170,12 @@ export async function getTree(force = false): Promise<DebtorTree> {
   // a refresh already in flight is shared, so clicking twice never queues two pulls on Tally
   if (force && hit && Date.now() - hit.at < 5_000) return hit.tree;
 
-  const tree = fetchTree();
+  // Tally closed: the same tree from our copy of Tally (src/lib/tally/sync.ts), when it has one
+  const tree = fetchTree().catch(async (e) => {
+    const copy = await treeFromCopy().catch(() => null);
+    if (!copy) throw e;
+    return copy;
+  });
   cache.__osTree = { at: Date.now(), tree };
   tree.catch(() => {
     if (cache.__osTree?.tree === tree) delete cache.__osTree;
