@@ -170,6 +170,8 @@ export interface FirmProfile {
   priceList: string | null;
   logins: Array<{ kind: string; phone: string; active: boolean }>;
   routeParty: { id: number; name: string; route: string | null; tallyLedger: string | null } | null;
+  /** the Tally ledger it is billed to (Customer Master), else the route sheet's */
+  tallyName: string | null;
 }
 
 export async function firmProfile(uid: string): Promise<FirmProfile | null> {
@@ -188,7 +190,9 @@ export async function firmProfile(uid: string): Promise<FirmProfile | null> {
             coalesce((select json_agg(json_build_object('kind', l.kind, 'phone', l.phone, 'active', l.active) order by l.id)
                         from dist_login l where l.firm_uid = f.uid), '[]') as logins,
             (select json_build_object('id', rp.id, 'name', rp.name, 'route', rr.name, 'tallyLedger', rp.tally_ledger)
-               from route_order_party rp left join route_order_route rr on rr.id = rp.route_id where rp.firm_uid = f.uid) as "routeParty"
+               from route_order_party rp left join route_order_route rr on rr.id = rp.route_id where rp.firm_uid = f.uid) as "routeParty",
+            coalesce(nullif(trim(f.tally_name), ''),
+                     (select nullif(trim(rp.tally_ledger), '') from route_order_party rp where rp.firm_uid = f.uid limit 1)) as "tallyName"
        from fp_firm f
        left join fp_channel ch on ch.uid = f.channel_uid
        left join fp_firm p on p.uid = f.parent_firm_uid
