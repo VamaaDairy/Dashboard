@@ -23,7 +23,7 @@ function addDays(iso: string, n: number) {
 }
 
 /**
- * The filter bar for credit notes. Every change goes into the page's URL, so the
+ * The filter bar for sales returns. Every change goes into the page's URL, so the
  * page filters on the server and a filtered view can be bookmarked or shared.
  * `counts` are the notes per status under the other filters.
  */
@@ -112,7 +112,7 @@ export function NoteFilters({ filter, options, counts, today, shown, total }: {
       </div>
 
       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
-        <span>Showing {shown} of {total} credit notes</span>
+        <span>Showing {shown} of {total} sales returns</span>
         {active ? (
           <button type="button" className="font-semibold text-foreground underline" onClick={() => { setQ(""); router.push(path); }}>
             Clear filters

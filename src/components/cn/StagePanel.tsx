@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  assignDepartment, closeComplaint, decideCn, misVerify, postCn, reassignDepartment, recommendCn, recordRefund, reviewCapa, submitRca, verifyReturn,
+  assignDepartment, closeComplaint, confirmSalesReturn, decideCn, misVerify, postCn, reassignDepartment, recommendCn, recordRefund, reviewCapa, submitRca, verifyReturn,
   type CnResult,
 } from "@/app/cn/actions";
 import { AlertCircle, Clock } from "lucide-react";
@@ -83,6 +83,9 @@ export function StagePanel({ c, can, today }: { c: Complaint; can: Can; today: s
     </Panel>
   );
 
+  // a trade party's product complaint: its sales return is made from the products, nothing to type
+  const lined = c.source !== "d2c" && c.kind === "product" && (c.items?.length ?? 0) > 0;
+
   const B = (label: string, run: () => Promise<CnResult>, variant: "primary" | "outline" | "destructive" = "primary") => (
     <Button key={label} variant={variant} disabled={pending} onClick={() => go(run)}>{label}</Button>
   );
@@ -137,14 +140,21 @@ export function StagePanel({ c, can, today }: { c: Complaint; can: Can; today: s
       );
 
     case "rca_done":
-      if (!can.edit) return wait("the credit note recommendation");
-      return panel("Credit note recommendation", `Claim is ${rupees(c.claim_value)}. Recommend a value (not above the claim), or close with no credit note.`, <>
-        {text("Recommended CN value (₹)", "value", { d: String(c.claim_value) })}
-        <div className="flex items-end">{check("ret", "Material has to be returned and verified before closing")}</div>
-        {note("Remark (required if no CN)", "remark")}
+      if (!can.edit) return wait("the sales return recommendation");
+      if (lined) {
+        return panel("Sales return recommendation", `The sales return is made from the products listed below (correct them first if needed): Tally item, the rate on the invoice and GST for each. Claim is ${rupees(c.claim_value)}. Or close with no sales return.`, <>
+          {note("Remark (required if no sales return)", "remark")}
+        </>, [
+          B("Recommend sales return", () => recommendCn(c.id, true, "", false, val("remark"))),
+          B("No sales return - close", () => recommendCn(c.id, false, "", false, val("remark")), "outline"),
+        ]);
+      }
+      return panel("Sales return recommendation", `Claim is ${rupees(c.claim_value)}. Recommend a value (not above the claim), or close with no sales return.`, <>
+        {text("Recommended sales return value (₹)", "value", { d: String(c.claim_value) })}
+        {note("Remark (required if no sales return)", "remark")}
       </>, [
-        B("Recommend CN", () => recommendCn(c.id, true, val("value", String(c.claim_value)), !!ck.ret, val("remark"))),
-        B("No CN - close", () => recommendCn(c.id, false, "", false, val("remark")), "outline"),
+        B("Recommend sales return", () => recommendCn(c.id, true, val("value", String(c.claim_value)), false, val("remark"))),
+        B("No sales return - close", () => recommendCn(c.id, false, "", false, val("remark")), "outline"),
       ]);
 
     case "recommended":
@@ -153,7 +163,8 @@ export function StagePanel({ c, can, today }: { c: Complaint; can: Can; today: s
         <Field label="Approving as">
           <Pick value={val("auth", c.approval_level ?? "")} onChange={(x) => put("auth", x)} options={levelNames} />
         </Field>
-        {text("Approved value (₹)", "value", { d: String(c.recommended_value ?? "") })}
+        {lined ? <Field label="Sales return"><div className="pt-1.5 text-[13px] font-medium">{rupees(c.recommended_value)}, made from the products</div></Field>
+          : text("Approved value (₹)", "value", { d: String(c.recommended_value ?? "") })}
         {note("Remark (required to reject)", "remark")}
       </>, [
         B("Approve", () => decideCn(c.id, true, val("auth", c.approval_level ?? ""), val("value", String(c.recommended_value ?? "")), val("remark"))),
@@ -171,19 +182,26 @@ export function StagePanel({ c, can, today }: { c: Complaint; can: Can; today: s
           {note("Remark", "remark")}
         </>, [B("Record refund", () => recordRefund(c.id, val("value", String(c.approved_value ?? "")), val("mode", REFUND_MODES[0]), val("ref"), val("date", today), val("remark")))]);
       }
-      if (!can.finance) return wait("Finance to post the credit note");
-      return panel("Finance posting", `Post the credit note in the books. The value must be exactly the approved ${rupees(c.approved_value)}.`, <>
-        {text("CN number", "no")}
-        {text("CN date", "date", { type: "date", d: today })}
-        {text("CN value (₹)", "value", { d: String(c.approved_value ?? "") })}
+      if (!can.finance) return wait("Finance to issue the sales return");
+      if (lined) {
+        return panel("Issue the sales return", `Check the sales return below (${rupees(c.approved_value)}). Confirming gives it the next free SR number after Tally's; then download it for Tally under Sales returns.`, <>
+          {text("Sales return date", "date", { type: "date", d: today })}
+          {note("Remark", "remark")}
+        </>, [B("Confirm sales return", () => confirmSalesReturn(c.id, val("date", today), val("remark")))]);
+      }
+      return panel("Finance posting", `Enter the sales return made in Tally. The value must be exactly the approved ${rupees(c.approved_value)}.`, <>
+        {text("Sales return number", "no", { ph: "SR/..." })}
+        {text("Sales return date", "date", { type: "date", d: today })}
+        {text("Sales return value (₹)", "value", { d: String(c.approved_value ?? "") })}
         {note("Remark", "remark")}
-      </>, [B("Post credit note", () => postCn(c.id, val("no"), val("date", today), val("value", String(c.approved_value ?? "")), val("remark")))]);
+      </>, [B("Post sales return", () => postCn(c.id, val("no"), val("date", today), val("value", String(c.approved_value ?? "")), val("remark")))]);
 
     case "posted": {
       if (!can.edit) return wait("the complaint to be closed");
       const needsReturn = c.return_required && !c.return_verified_on;
       return panel(needsReturn ? "Return material verification" : "Close complaint",
-        needsReturn ? "Check the returned material against the claim before the complaint can close." : "Everything is done - close the complaint.",
+        needsReturn ? "Check the returned material against the claim before the complaint can close."
+          : lined ? "It closes by itself once its sales return shows in Tally - or close it now." : "Everything is done - close the complaint.",
         note(needsReturn ? "What was received (required)" : "Closure remark", "remark"),
         [needsReturn ? B("Mark return verified", () => verifyReturn(c.id, val("remark"))) : B("Close complaint", () => closeComplaint(c.id, val("remark")))]);
     }

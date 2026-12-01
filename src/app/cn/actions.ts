@@ -7,7 +7,8 @@ import { query, tx } from "@/lib/db";
 import { userFromToken } from "@/lib/access-server";
 import { levelFor, atLeast } from "@/lib/access";
 import { addDays, today } from "@/lib/dates";
-import { notifyComplaint } from "@/lib/cn/app";
+import { notifyComplaint, reviseLines, type LineIn } from "@/lib/cn/app";
+import { nextReturnNo, prepareReturn, returnValue } from "@/lib/cn/sales-return";
 import { listSkuOptions } from "@/lib/creditnote/data";
 import {
   CATEGORIES, CUSTOMER_TYPES, DEPARTMENTS, QTY_UNITS, REFUND_MODES, levelCovers, levelNames, requiredLevel, rupees,
@@ -83,7 +84,7 @@ async function run(id: string, fn: () => Promise<void>): Promise<CnResult> {
     return { ok: true, id };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return fail(/cn_complaint_cn_number_uq/.test(msg) ? "That CN number has already been posted against another complaint." : msg);
+    return fail(/cn_complaint_cn_number_uq/.test(msg) ? "That sales return number has already been used on another complaint." : msg);
   }
 }
 
@@ -207,26 +208,79 @@ export async function submitRca(id: string, i: RcaInput): Promise<CnResult> {
   });
 }
 
-// ---------------------------------------------------------------- 7. CN recommendation
+// ---------------------------------------------------------------- 6b. correcting the products
 
-/** Recommend a CN (value, and whether material comes back) - or close the complaint with no CN. */
+/** Before it is recommended, the office corrects a product complaint's lines (quantity, issue); the change is logged. */
+export async function updateLines(id: string, wanted: LineIn[], remark: string): Promise<CnResult> {
+  const me = await actor("cn");
+  if (!me) return denied();
+  return run(id, async () => {
+    await tx(async (c) => {
+      const row = (await c.query<{ stage: string; items: Array<{ name: string; qty: number; issue: string | null }> | null }>(
+        `select stage, items from cn_complaint where id = $1 for update`, [id])).rows[0];
+      if (!row) throw new Error("Complaint not found.");
+      if (!["registered", "logged", "assigned", "rca_done"].includes(row.stage)) throw new Error("The products can only be corrected before the sales return is recommended.");
+      const { lines, claim } = await reviseLines(c, id, wanted.map((l) => ({ sku: l.sku, qty: Number(l.qty), issue: l.issue })));
+      const was = (row.items ?? []).map((l) => `${l.name} × ${l.qty}${l.issue ? ` (${l.issue})` : ""}`).join(", ");
+      const now = lines.map((l) => `${l.name} × ${l.qty} (${l.issue})`).join(", ");
+      await c.query(
+        `update cn_complaint set items = $2, claim_value = $3, qty_affected = $4,
+                product_name = case when jsonb_array_length($2::jsonb) = 1 then $5 else $6 end where id = $1`,
+        [id, JSON.stringify(lines), Math.max(0.01, claim), lines.reduce((a, l) => a + l.qty, 0), lines[0]?.name ?? "", now],
+      );
+      await log(c, id, me.name, "Products corrected", `${was} → ${now}${s(remark) ? ` · ${s(remark)}` : ""}`);
+    });
+  });
+}
+
+/** A trade party's product complaint settles with a sales return made from its lines (not typed in). */
+const fromLines = async (id: string) =>
+  !!(await query<{ ok: boolean }>(
+    `select (source <> 'd2c' and kind = 'product' and jsonb_array_length(coalesce(items, '[]'::jsonb)) > 0) as ok from cn_complaint where id = $1`, [id],
+  ))[0]?.ok;
+
+/** The prepared sales return, or an error naming what stops it (a product with no Tally item, a party with no ledger). */
+async function preparedOrFail(id: string) {
+  const r = await prepareReturn(id);
+  if (!r) throw new Error("This complaint has no products to return.");
+  if (r.issues.length) throw new Error(r.issues.join(" "));
+  if (!r.lines.length) throw new Error("No product on this complaint can be returned.");
+  return r;
+}
+
+// ---------------------------------------------------------------- 7. sales return recommendation
+
+/**
+ * Recommend a sales return - or close the complaint with none. A product complaint from a trade party recommends the
+ * sales return made from its lines (its total is the value); others are recommended for a value typed in.
+ */
 export async function recommendCn(id: string, recommend: boolean, value: string, returnRequired: boolean, remark: string): Promise<CnResult> {
   const me = await actor("cn");
   if (!me) return denied();
   return run(id, async () => {
     if (!recommend) {
-      const why = need(remark, "Reason for no credit note");
-      await tx((c) => advance(c, id, "rca_done", "closed", me.name, "Closed - no credit note", why,
+      const why = need(remark, "Reason for no sales return");
+      await tx((c) => advance(c, id, "rca_done", "closed", me.name, "Closed - no sales return", why,
         { outcome: "no_cn", recommend_remark: why, recommended_by: me.name, recommended_on: today(), closed_by: me.name, closed_on: today(), closure_remark: why }));
       return;
     }
-    const v = money(value, "Recommended CN value");
+    if (await fromLines(id)) {
+      const r = await preparedOrFail(id);
+      const v = returnValue(r);
+      await tx((c) => advance(c, id, "rca_done", "recommended", me.name, `Sales return recommended for ${rupees(v)} (${r.lines.length} product${r.lines.length === 1 ? "" : "s"})`, s(remark) || null, {
+        recommended_value: v, return_required: false, recommend_remark: s(remark) || null, sales_return: JSON.stringify(r),
+        recommended_by: me.name, recommended_on: today(), approval_level: requiredLevel(v),
+      }));
+      return;
+    }
+    void returnRequired;
+    const v = money(value, "Recommended sales return value");
     await tx(async (c) => {
       const row = (await c.query(`select claim_value::float8 as claim from cn_complaint where id = $1`, [id])).rows[0];
       if (!row) throw new Error("Complaint not found");
       if (v > row.claim) throw new Error(`Recommended value cannot exceed the claim of ${rupees(row.claim)}.`);
-      await advance(c, id, "rca_done", "recommended", me.name, `CN recommended for ${rupees(v)}`, s(remark) || null, {
-        recommended_value: v, return_required: !!returnRequired, recommend_remark: s(remark) || null,
+      await advance(c, id, "rca_done", "recommended", me.name, `Sales return recommended for ${rupees(v)}`, s(remark) || null, {
+        recommended_value: v, return_required: false, recommend_remark: s(remark) || null,
         recommended_by: me.name, recommended_on: today(), approval_level: requiredLevel(v),
       });
     });
@@ -249,43 +303,75 @@ export async function decideCn(id: string, approve: boolean, authority: string, 
     }
     if (!approve) {
       const why = need(remark, "Reason for rejecting");
-      await tx((c) => advance(c, id, "recommended", "rejected", me.name, "Credit note rejected by approver", why,
+      await tx((c) => advance(c, id, "recommended", "rejected", me.name, "Sales return rejected by approver", why,
         { outcome: "rejected", approved_by: me.name, approved_on: today(), approval_remark: why }));
       return;
     }
     if (!levelNames.includes(authority)) throw new Error("Pick the authority you are approving as.");
     if (!levelCovers(authority, row.approval_level)) throw new Error(`This value needs approval by ${row.approval_level} or higher.`);
-    const v = money(value, "Approved value");
-    if (v > row.recommended_value) throw new Error(`Approved value cannot exceed the recommended ${rupees(row.recommended_value)}.`);
-    await tx((c) => advance(c, id, "recommended", "approved", me.name, `CN approved for ${rupees(v)} as ${authority}`, s(remark) || null,
-      { approved_value: v, approver_level: authority, approved_by: me.name, approved_on: today(), approval_remark: s(remark) || null }));
+    // a sales return made from the lines is approved as made (correct the products before recommending to change it)
+    const lined = await fromLines(id);
+    const prepared = lined ? await preparedOrFail(id) : null;
+    const v = prepared ? returnValue(prepared) : money(value, "Approved value");
+    if (v > row.recommended_value + 0.009) throw new Error(`Approved value cannot exceed the recommended ${rupees(row.recommended_value)}.`);
+    await tx((c) => advance(c, id, "recommended", "approved", me.name, `Sales return approved for ${rupees(v)} as ${authority}`, s(remark) || null,
+      { approved_value: v, approver_level: authority, approved_by: me.name, approved_on: today(), approval_remark: s(remark) || null,
+        ...(prepared ? { sales_return: JSON.stringify(prepared) } : {}) }));
   });
 }
 
-// ---------------------------------------------------------------- 9. finance posting
+// ---------------------------------------------------------------- 9. finance: the sales return
 
-/** Finance posts the credit note; the value must be exactly what was approved. */
+/**
+ * Finance confirms the sales return made from the complaint's lines: it takes the next free SR/ number (after Tally's
+ * highest and ours) and the date, and is ready for the Tally file (Complaints > Sales returns).
+ */
+export async function confirmSalesReturn(id: string, onDate: string, remark: string): Promise<CnResult> {
+  const me = await actor("cn.finance");
+  if (!me) return denied();
+  return run(id, async () => {
+    const d = date(onDate, "Sales return date", true)!;
+    if (!(await fromLines(id))) throw new Error("This complaint has no products: enter its sales return by hand.");
+    const r = await preparedOrFail(id);
+    await tx(async (c) => {
+      // one number at a time
+      await c.query(`select pg_advisory_xact_lock(7310003)`);
+      const row = (await c.query(`select approved_value::float8 as approved, approved_by from cn_complaint where id = $1 and stage = 'approved'`, [id])).rows[0];
+      if (!row) throw new Error("This complaint is not waiting for its sales return.");
+      if (me.role !== "owner" && me.name === row.approved_by) throw new Error("The approver cannot also issue the sales return.");
+      const v = returnValue(r);
+      if (Math.abs(v - row.approved) > 0.009) throw new Error(`The sales return now comes to ${rupees(v)}, not the approved ${rupees(row.approved)}: a price or product changed. Send it back for approval.`);
+      const no = await nextReturnNo(c);
+      const done = { ...r, number: no, date: d };
+      await advance(c, id, "approved", "posted", me.name, `Sales return ${no} issued for ${rupees(v)}`, s(remark) || null,
+        { cn_number: no, cn_date: d, cn_value: v, sales_return: JSON.stringify(done), finance_by: me.name, finance_on: today() });
+    });
+  });
+}
+
+/** Finance enters a sales return made outside (a complaint with no products); the value must be exactly what was approved. */
 export async function postCn(id: string, cnNumber: string, cnDate: string, cnValue: string, remark: string): Promise<CnResult> {
   const me = await actor("cn.finance");
   if (!me) return denied();
   return run(id, async () => {
-    const no = need(cnNumber, "CN number");
-    const d = date(cnDate, "CN date", true);
-    const v = money(cnValue, "CN value");
+    if (await fromLines(id)) throw new Error("This complaint's sales return is made from its products - confirm it instead.");
+    const no = need(cnNumber, "Sales return number");
+    const d = date(cnDate, "Sales return date", true);
+    const v = money(cnValue, "Sales return value");
     await tx(async (c) => {
       const row = (await c.query(`select approved_value::float8 as approved, approved_by, source from cn_complaint where id = $1 and stage = 'approved'`, [id])).rows[0];
       if (!row) throw new Error("This complaint is not waiting for posting.");
       if (row.source === "d2c") throw new Error("A D2C complaint is settled with a refund - record the refund instead.");
-      if (me.role !== "owner" && me.name === row.approved_by) throw new Error("The approver cannot also post the credit note.");
-      if (v !== row.approved) throw new Error(`CN value must equal the approved value of ${rupees(row.approved)}.`);
-      await advance(c, id, "approved", "posted", me.name, `CN ${no} posted for ${rupees(v)}`, s(remark) || null,
+      if (me.role !== "owner" && me.name === row.approved_by) throw new Error("The approver cannot also post the sales return.");
+      if (v !== row.approved) throw new Error(`The sales return value must equal the approved value of ${rupees(row.approved)}.`);
+      await advance(c, id, "approved", "posted", me.name, `Sales return ${no} posted for ${rupees(v)}`, s(remark) || null,
         { cn_number: no, cn_date: d, cn_value: v, finance_by: me.name, finance_on: today() });
     });
   });
 }
 
 /**
- * D2C complaints are settled with a refund, not a credit note: finance pays it (Easebuzz dashboard, UPI, bank or
+ * D2C complaints are settled with a refund, not a sales return: finance pays it (Easebuzz dashboard, UPI, bank or
  * cash) and records it here. The amount must be exactly what was approved, and the customer sees the refund, its
  * mode, reference and date in the Gaia app. A refund of the whole order also marks the order as refunded.
  */
@@ -303,7 +389,7 @@ export async function recordRefund(id: string, value: string, mode: string, ref:
         `select approved_value::float8 as approved, approved_by, source, shop_order_id from cn_complaint where id = $1 and stage = 'approved'`, [id],
       )).rows[0];
       if (!row) throw new Error("This complaint is not waiting for a refund.");
-      if (row.source !== "d2c") throw new Error("Only D2C complaints are refunded - post a credit note instead.");
+      if (row.source !== "d2c") throw new Error("Only D2C complaints are refunded - issue a sales return instead.");
       if (me.role !== "owner" && me.name === row.approved_by) throw new Error("The approver cannot also record the refund.");
       if (v !== row.approved) throw new Error(`The refund must equal the approved ${rupees(row.approved)}.`);
       await advance(c, id, "approved", "posted", me.name, `Refund of ${rupees(v)} paid by ${m} (ref ${r})`, s(remark) || null,

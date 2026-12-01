@@ -25,7 +25,7 @@ const SOURCES: Record<string, { title: string; subtitle: string; test: (c: Compl
   d2c: { title: "Gaia app complaints", subtitle: "Complaints customers raised in the Gaia (D2C) app, through to the refund or rejection.", test: (c) => c.source === "d2c" },
   trade: {
     title: "Distributor & retailer complaints",
-    subtitle: "Complaints from the Gaia Distributors app (distributors and retailers) and those sales officers raised for them, through to the credit note, sales return or rejection.",
+    subtitle: "Complaints from the Gaia Distributors app (distributors and retailers) and those sales officers raised for them, through to the sales return, sales return or rejection.",
     test: (c) => c.source === "distributor" || c.source === "salesforce",
   },
   dashboard: { title: "Complaints registered in the office", subtitle: "Complaints entered here in the dashboard.", test: (c) => c.source === "dashboard" },
@@ -67,8 +67,8 @@ export default async function ComplaintsPage({ searchParams }: PageProps<"/cn">)
       <div className="mx-auto w-full max-w-7xl space-y-5">
         <PageHeader
           icon={ClipboardCheck}
-          title={from?.title ?? "Complaints & credit notes"}
-          subtitle={from?.subtitle ?? "Every credit note starts from a registered complaint, a root cause and a named owner."}
+          title={from?.title ?? "Complaints & sales returns"}
+          subtitle={from?.subtitle ?? "Every sales return starts from a registered complaint, a root cause and a named owner."}
           actions={<Link href="/cn/new" className={buttonVariants({ variant: "primary" })}><Plus className="size-4" /> Register complaint</Link>}
         />
 

@@ -73,7 +73,7 @@ export function CnDashboard({ all, rows, today }: { all: Complaint[]; rows: Comp
         <StatCard icon={AlertTriangle} label="Overdue" value={n0(late.length)} note={escalated.length ? `${escalated.length} escalated` : "none escalated"} tone={late.length ? "danger" : "success"} />
         <StatCard icon={Gauge} label="Within TAT" value={onTrack === null ? "—" : `${formatNumber(onTrack, 0)}%`} note="of open complaints" tone="success" />
         <StatCard icon={IndianRupee} label="Claimed" value={rupees(sum(rows.map((c) => c.claim_value)))} note="in period" tone="warning" />
-        <StatCard icon={FileCheck2} label="CN posted" value={rupees(sum(withCn.map((c) => c.cn_value)))} note={`${withCn.length} credit note${withCn.length === 1 ? "" : "s"}`} tone="brand" />
+        <StatCard icon={FileCheck2} label="Sales returns issued" value={rupees(sum(withCn.map((c) => c.cn_value)))} note={`${withCn.length} sales return${withCn.length === 1 ? "" : "s"}`} tone="brand" />
       </div>
 
       </section>
@@ -90,8 +90,8 @@ export function CnDashboard({ all, rows, today }: { all: Complaint[]; rows: Comp
           <Donut
             centre={n0(rows.length)} centreLabel="complaints"
             slices={[
-              { label: "Closed with CN", value: rows.filter((c) => c.outcome === "cn_issued").length, color: GAIA.green },
-              { label: "Closed, no CN", value: rows.filter((c) => c.outcome === "no_cn").length, color: GAIA.blue },
+              { label: "Closed with a sales return", value: rows.filter((c) => c.outcome === "cn_issued").length, color: GAIA.green },
+              { label: "Closed, no sales return", value: rows.filter((c) => c.outcome === "no_cn").length, color: GAIA.blue },
               { label: "Open", value: rows.filter((c) => OPEN_STAGES.includes(c.stage as never)).length, color: GAIA.orange },
               { label: "Rejected", value: rows.filter((c) => c.stage === "rejected").length, color: GAIA.muted },
             ].filter((s) => s.value > 0)}

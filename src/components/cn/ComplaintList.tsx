@@ -12,8 +12,8 @@ const th = "h-9 px-3 text-[11px] font-medium uppercase tracking-wider text-terti
 const FROM: Record<string, string> = { d2c: "Gaia app", distributor: "Distributors app", salesforce: "Salesforce" };
 
 /**
- * Where a complaint stands in the end: rejected (and why), a credit note issued, goods to come back (sales return)
- * and whether they did, or - for the Gaia app - the refund. Otherwise, still on its way.
+ * Where a complaint stands in the end: rejected (and why), its sales return (number, value, date, and whether Tally
+ * has it), or - for the Gaia app - the refund. Otherwise, still on its way.
  */
 function Outcome({ c }: { c: Complaint }) {
   const note = (main: React.ReactNode, sub?: string | null) => (
@@ -22,8 +22,7 @@ function Outcome({ c }: { c: Complaint }) {
   if (c.stage === "rejected") return note("Rejected", c.approval_remark ?? c.mis_remark ?? c.closure_remark);
   const parts: React.ReactNode[] = [];
   if (c.refund_on) parts.push(note(`Refunded ${rupees(c.refund_value ?? 0)}`, [dmy(c.refund_on), c.refund_mode, c.refund_ref].filter(Boolean).join(" · ")));
-  if (c.cn_number) parts.push(note(`Credit note ${c.cn_number}`, [rupees(c.cn_value ?? c.approved_value ?? 0), c.cn_date ? dmy(c.cn_date) : null].filter(Boolean).join(" · ")));
-  if (c.return_required) parts.push(note(c.return_verified_on ? "Sales return received" : "Sales return pending", c.return_verified_on ? dmy(c.return_verified_on) : "Goods to come back"));
+  if (c.cn_number) parts.push(note(`Sales return ${c.cn_number}`, [rupees(c.cn_value ?? c.approved_value ?? 0), c.cn_date ? dmy(c.cn_date) : null, c.sr_in_tally_at ? "in Tally" : null].filter(Boolean).join(" · ")));
   if (parts.length) return <div className="space-y-1.5">{parts.map((p, i) => <div key={i}>{p}</div>)}</div>;
   if (c.stage === "closed") return note("Closed", c.closure_remark);
   return <span className="text-[13px] text-tertiary-foreground">In progress</span>;

@@ -15,7 +15,7 @@ const fail = (error: string): CreditResult => ({ ok: false, error });
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The signed-in user, if they may change credit notes - checked here as well as in the proxy. */
+/** The signed-in user, if they may change sales returns - checked here as well as in the proxy. */
 async function editor() {
   const me = await userFromToken((await cookies()).get("session")?.value);
   return me && atLeast(levelFor(me, "creditnote"), "edit") ? me : null;
@@ -78,10 +78,10 @@ async function parseItems(f: FormData) {
   });
 }
 
-/** Creates a credit note (always pending), or edits one that has not been decided yet. */
+/** Creates a sales return (always pending), or edits one that has not been decided yet. */
 export async function saveCreditNote(id: string | null, f: FormData): Promise<CreditResult> {
   const me = await editor();
-  if (!me) return fail("You do not have permission to change credit notes.");
+  if (!me) return fail("You do not have permission to change sales returns.");
   try {
     const challanNo = text(f, "challan_no");
     const customer = text(f, "customer_name");
@@ -103,7 +103,7 @@ export async function saveCreditNote(id: string | null, f: FormData): Promise<Cr
            where id=$1 and status='pending' returning id`,
           [nid, ...head],
         );
-        if (r.rowCount === 0) throw new Error("This credit note has already been decided and can no longer be edited");
+        if (r.rowCount === 0) throw new Error("This sales return has already been decided and can no longer be edited");
         await c.query(`delete from credit_note_item where credit_note_id = $1`, [nid]);
       } else {
         const r = await c.query(
@@ -141,7 +141,7 @@ export async function decideCreditNote(
   id: string, decision: "approved" | "rejected", approved: Approved, note: string,
 ): Promise<CreditResult> {
   const me = await editor();
-  if (!me) return fail("You do not have permission to change credit notes.");
+  if (!me) return fail("You do not have permission to change sales returns.");
   try {
     if (decision === "rejected" && !note.trim()) throw new Error("Say why it is rejected");
     await tx(async (c) => {
@@ -150,7 +150,7 @@ export async function decideCreditNote(
           where id=$1 and status='pending' returning id`,
         [id, decision, me.name, today(), note.trim() || null],
       );
-      if (r.rowCount === 0) throw new Error("This credit note has already been decided");
+      if (r.rowCount === 0) throw new Error("This sales return has already been decided");
       const items = (await c.query(
         `select id, material_name, claim_qty::float8 as claim from credit_note_item where credit_note_id = $1`, [id],
       )).rows as { id: string; material_name: string; claim: number | null }[];
@@ -174,7 +174,7 @@ export async function decideCreditNote(
 /** Puts a decided note back to pending so it can be corrected and decided again. */
 export async function reopenCreditNote(id: string): Promise<CreditResult> {
   const me = await editor();
-  if (!me) return fail("You do not have permission to change credit notes.");
+  if (!me) return fail("You do not have permission to change sales returns.");
   const rows = await query<{ id: string }>(
     `update credit_note set status='pending', approved_by=null, approved_on=null, decision_note=null, updated_at=now()
       where id=$1 and status<>'pending' returning id`,
@@ -186,12 +186,12 @@ export async function reopenCreditNote(id: string): Promise<CreditResult> {
   return { ok: true, id };
 }
 
-/** Deletes a credit note together with its items. */
+/** Deletes a sales return together with its items. */
 export async function deleteCreditNote(id: string): Promise<CreditResult> {
   const me = await editor();
-  if (!me) return fail("You do not have permission to change credit notes.");
+  if (!me) return fail("You do not have permission to change sales returns.");
   const rows = await query<{ id: string }>(`delete from credit_note where id = $1 returning id`, [id]);
-  if (rows.length === 0) return fail("Credit note not found");
+  if (rows.length === 0) return fail("Sales return not found");
   revalidatePath("/credit-note", "layout");
   return { ok: true, id };
 }

@@ -17,7 +17,7 @@ const pieces = (note: CreditNote, field: "claim_qty" | "approved_qty") =>
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
-/** Credit notes over a period (by challan date): how many, where they stand, who and what they are about. */
+/** Sales returns over a period (by challan date): how many, where they stand, who and what they are about. */
 export function CreditDashboard({ from, to, today, notes }: { from: string; to: string; today: string; notes: CreditNote[] }) {
   const dates = dayList(from, to);
   const count = (s: string) => notes.filter((n) => n.status === s).length;
@@ -50,7 +50,7 @@ export function CreditDashboard({ from, to, today, notes }: { from: string; to: 
     <div className="space-y-5">
       <Tiles
         items={[
-          { label: "Credit notes", value: n0(notes.length) },
+          { label: "Sales returns", value: n0(notes.length) },
           { label: "Waiting for a decision", value: n0(pending), note: pending ? "see the list below" : "all decided" },
           { label: "Approved", value: n0(approvedCount) },
           { label: "Rejected", value: n0(rejected) },
@@ -60,10 +60,10 @@ export function CreditDashboard({ from, to, today, notes }: { from: string; to: 
       />
 
       <div className="grid gap-5 lg:grid-cols-3">
-        <Panel title="Claims per day" description="Pieces claimed on credit notes dated that day." className="lg:col-span-2">
+        <Panel title="Claims per day" description="Pieces claimed on sales returns dated that day." className="lg:col-span-2">
           <TrendChart points={trend} color={GAIA.blue} unit="pcs" decimals={0} emptyLabel="no claims" />
         </Panel>
-        <Panel title="Where they stand" description="Number of credit notes by status.">
+        <Panel title="Where they stand" description="Number of sales returns by status.">
           <Donut
             centre={n0(notes.length)}
             centreLabel="notes"
@@ -88,7 +88,7 @@ export function CreditDashboard({ from, to, today, notes }: { from: string; to: 
         </Panel>
       </div>
 
-      <Panel title="Waiting for a decision" description="Pending credit notes in this period, oldest first.">
+      <Panel title="Waiting for a decision" description="Pending sales returns in this period, oldest first.">
         {waiting.length === 0 ? (
           <Empty text="Nothing is waiting." />
         ) : (
