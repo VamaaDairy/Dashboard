@@ -13,6 +13,7 @@ import { firmExtras, firmMore, type FirmExtras, type TimelineItem } from "@/lib/
 import { LEDGER_MONTHS, distLedger, type DistLedger } from "@/lib/distributor/ledger";
 import type { TallyVoucher } from "@/lib/tally/vouchers";
 import { cn } from "@/lib/utils";
+import { VoucherSheet } from "@/components/profile/VoucherSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -351,6 +352,12 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
   );
   if (!ledger) return <Card title="Ledger (Tally)" note={name} action={periods}><Empty>Tally can&apos;t be reached right now, and this ledger hasn&apos;t been read before. Try again once Tally is open on the server.</Empty></Card>;
   const rows = [...ledger.entries].reverse();
+  const at = (id: number) => `${base}&months=${months}&v=${id}`;
+  const back = `${base}&months=${months}`;
+  // the open voucher, and the ones before / after it in the ledger (newest first, as listed)
+  const withV = rows.filter((e) => e.voucher);
+  const oi = open ? withV.findIndex((e) => e.voucher!.id === open) : -1;
+  const shown = oi >= 0 ? withV[oi] : null;
   return (
     <>
       <Stats items={[
@@ -365,12 +372,11 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
           <Table head={["Date", "Entry", "Voucher no.", "Particulars", "Debit", "Credit", "Balance"]} right={[4, 5, 6]}>
             {rows.map((e, i) => {
               const v = e.voucher;
-              const isOpen = !!v && v.id === open;
               const kind = LEDGER_KIND[(v?.type ?? e.type).toLowerCase()] ?? v?.type ?? e.type;
-              // a row opens to its voucher (and closes again); the link keeps the period
-              const href = `${base}&months=${months}${isOpen || !v ? "" : `&v=${v.id}`}`;
-              return [
-                <tr key={i} className={cn(isOpen && "bg-muted/40")}>
+              // a row opens its voucher full screen; the link keeps the period
+              const href = v ? at(v.id) : back;
+              return (
+                <tr key={i} className={cn(v && v.id === open && "bg-muted/40")}>
                   <td className={`${td} whitespace-nowrap`}>{day(e.date)}</td>
                   <td className={td}>{v ? <Link href={href} scroll={false} className="underline-offset-4 hover:underline">{kind}</Link> : kind}</td>
                   <td className={`${td} whitespace-nowrap font-mono text-[12px]`}>{v ? <Link href={href} scroll={false} className="hover:underline">{v.number}</Link> : null}</td>
@@ -378,13 +384,18 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
                   <td className={tdNum}>{e.debit ? rs(e.debit) : ""}</td>
                   <td className={tdNum}>{e.credit ? rs(e.credit) : ""}</td>
                   <td className={`${tdNum} text-foreground/70`}>{owedText(e.balance)}</td>
-                </tr>,
-                isOpen ? <tr key={`${i}v`} className="bg-muted/40"><td colSpan={7} className="px-4 pt-1 pb-5"><Voucher v={v!} kind={kind} close={href} /></td></tr> : null,
-              ];
+                </tr>
+              );
             })}
           </Table>
         ) : <Empty>Nothing in this period.</Empty>}
       </Card>
+      {shown ? (
+        <VoucherSheet close={back} prev={oi + 1 < withV.length ? at(withV[oi + 1].voucher!.id) : null} next={oi > 0 ? at(withV[oi - 1].voucher!.id) : null}>
+          <Voucher v={shown.voucher!} party={name} balance={shown.balance}
+            kind={LEDGER_KIND[shown.voucher!.type.toLowerCase()] ?? shown.voucher!.type} />
+        </VoucherSheet>
+      ) : null}
     </>
   );
 }
@@ -392,58 +403,94 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** One voucher as Tally holds it: its items, every ledger line (sales, taxes, round off, bank), the bills it settles. */
-function Voucher({ v, kind, close }: { v: TallyVoucher; kind: string; close: string }) {
+function Voucher({ v, kind, party, balance }: { v: TallyVoucher; kind: string; party: string; balance: number }) {
   const label = "text-[12px] text-tertiary-foreground";
-  const cell = "py-1.5 pr-4 align-top last:pr-0";
-  const num = "py-1.5 pr-4 text-right tabular-nums whitespace-nowrap last:pr-0";
+  const cell = "py-2.5 pr-4 align-top last:pr-0";
+  const num = "py-2.5 pr-4 text-right tabular-nums whitespace-nowrap last:pr-0";
+  const facts: Array<[string, React.ReactNode]> = ([
+    ["Voucher type", v.type],
+    ["Date", day(v.date)],
+    ["Party", party],
+    ["Reference", v.reference || null],
+    ["Balance after", owedText(balance)],
+  ] as Array<[string, React.ReactNode]>).filter(([, x]) => x);
   return (
-    <div className="space-y-4 text-[13px]">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <span className="font-semibold text-foreground">{kind} {v.number}</span>
-          <span className="text-tertiary-foreground">{v.type} · {day(v.date)}{v.reference ? ` · Ref ${v.reference}` : ""}</span>
+    <div className="space-y-8 text-[14px]">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+        <div>
+          <div className={label}>{kind}</div>
+          <h2 className="mt-0.5 font-mono text-[22px] font-semibold tracking-tight text-foreground">{v.number || "No number"}</h2>
         </div>
-        <Link href={close} scroll={false} className="text-[12px] text-tertiary-foreground hover:text-foreground">Close</Link>
-      </div>
+        <div className="text-right">
+          <div className={label}>{v.partyAmount >= 0 ? "Billed" : "Received / credited"}</div>
+          <div className="text-[26px] font-semibold tabular-nums text-foreground">{money(Math.abs(v.partyAmount))}</div>
+        </div>
+      </header>
+      <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+        {facts.map(([k, x]) => <div key={k}><dt className={label}>{k}</dt><dd className="mt-0.5 text-foreground">{x}</dd></div>)}
+      </dl>
       {v.items.length ? (
-        <table className="w-full">
-          <thead><tr className={label}><th className={`${cell} text-left font-normal`}>Item</th><th className={`${cell} text-left font-normal`}>Batch</th><th className={`${num} font-normal`}>Quantity</th><th className={`${num} font-normal`}>Rate</th><th className={`${num} font-normal`}>Amount</th></tr></thead>
-          <tbody>
-            {v.items.map((it, j) => (
-              <tr key={j} className="border-t border-border">
-                <td className={cell}>{it.name}</td>
-                <td className={`${cell} font-mono text-[12px] text-foreground/70`}>{it.batch}</td>
-                <td className={num}>{it.qty}</td>
-                <td className={num}>{it.rate}{it.discount ? ` · ${it.discount}% off` : ""}</td>
-                <td className={num}>{money(it.amount)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <section>
+          <h3 className="mb-1 text-[13px] font-semibold text-foreground">Items</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead><tr className={label}><th className={`${cell} text-left font-normal`}>Item</th><th className={`${cell} text-left font-normal`}>Batch</th><th className={`${num} font-normal`}>Quantity</th><th className={`${num} font-normal`}>Rate</th><th className={`${num} font-normal`}>Amount</th></tr></thead>
+              <tbody>
+                {v.items.map((it, j) => (
+                  <tr key={j} className="border-t border-border">
+                    <td className={cell}>{it.name}</td>
+                    <td className={`${cell} font-mono text-[12px] text-foreground/70`}>{it.batch}</td>
+                    <td className={num}>{it.qty}</td>
+                    <td className={num}>{it.rate}{it.discount ? ` · ${it.discount}% off` : ""}</td>
+                    <td className={num}>{money(it.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       ) : null}
       {v.lines.length ? (
-        <table className="w-full">
-          <tbody>
-            {v.lines.map((l, j) => (
-              <tr key={j} className="border-t border-border">
-                <td className={cell}>{l.ledger}</td>
-                <td className={num}>{money(Math.abs(l.amount))}</td>
+        <section>
+          <h3 className="mb-1 text-[13px] font-semibold text-foreground">Accounts</h3>
+          <table className="w-full">
+            <tbody>
+              {v.lines.map((l, j) => (
+                <tr key={j} className="border-t border-border">
+                  <td className={cell}>{l.ledger}</td>
+                  <td className={num}>{money(Math.abs(l.amount))}</td>
+                </tr>
+              ))}
+              <tr className="border-t-2 border-foreground/40 font-semibold">
+                <td className={cell}>Total</td>
+                <td className={num}>{money(Math.abs(v.partyAmount))}</td>
               </tr>
-            ))}
-            <tr className="border-t border-foreground/30 font-semibold">
-              <td className={cell}>Total</td>
-              <td className={num}>{money(Math.abs(v.partyAmount))}</td>
-            </tr>
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </section>
       ) : null}
       {v.bills.length ? (
-        <div className="text-foreground/80">
-          <span className={label}>Bill-wise </span>
-          {v.bills.map((b, j) => <span key={j}>{j ? " · " : ""}{b.type === "Agst Ref" ? "against" : b.type.toLowerCase()} <span className="font-mono text-[12px]">{b.name}</span> {money(b.amount)}</span>)}
-        </div>
+        <section>
+          <h3 className="mb-1 text-[13px] font-semibold text-foreground">Bill-wise</h3>
+          <table className="w-full">
+            <tbody>
+              {v.bills.map((b, j) => (
+                <tr key={j} className="border-t border-border">
+                  <td className={`${cell} text-foreground/70`}>{b.type === "Agst Ref" ? "Against" : b.type}</td>
+                  <td className={`${cell} font-mono text-[13px]`}>{b.name}</td>
+                  <td className={num}>{money(b.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       ) : null}
-      {v.narration ? <p className="text-foreground/70"><span className={label}>Narration </span>{v.narration}</p> : null}
+      {v.narration ? (
+        <section>
+          <h3 className="mb-1 text-[13px] font-semibold text-foreground">Narration</h3>
+          <p className="break-words text-foreground/80">{v.narration}</p>
+        </section>
+      ) : null}
     </div>
   );
 }
