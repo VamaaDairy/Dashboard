@@ -331,7 +331,7 @@ export interface TimelineItem { at: Date; kind: string; text: string; actor: str
 export interface FirmMore {
   /** Their app's product list (Distributor or Retail app), in the app's order and names, with what the app charges them. */
   app: "distributor" | "retail";
-  prices: Array<{ sku: string; name: string; size: string | null; mrp: number | null; price: number | null; source: FirmPrice["source"] | null; list: string | null }>;
+  prices: Array<{ sku: string; name: string; size: string | null; image: string | null; mrp: number | null; price: number | null; source: FirmPrice["source"] | null; list: string | null }>;
   pattern: {
     avgGapDays: number | null; perMonth: number | null; topWeekday: string | null; daysSinceLast: number | null;
     statuses: Array<{ label: string; n: number }>; via: Array<{ label: string; n: number }>;
@@ -391,7 +391,7 @@ export async function firmMore(uid: string, name: string): Promise<FirmMore> {
     app,
     prices: listed.map((p) => {
       const pay = bySku.get(p.sku);
-      return { sku: p.sku, name: p.name, size: p.size ?? null, mrp: p.mrp || null, price: pay?.price ?? null, source: pay?.source ?? null, list: pay?.list ?? null };
+      return { sku: p.sku, name: p.name, size: p.size ?? null, image: p.image ?? null, mrp: p.mrp || null, price: pay?.price ?? null, source: pay?.source ?? null, list: pay?.list ?? null };
     }),
     pattern: {
       avgGapDays: gap?.avg ?? null, perMonth: gap?.months ?? null, topWeekday: gap?.weekday ?? null, daysSinceLast: gap?.since ?? null,
