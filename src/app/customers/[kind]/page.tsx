@@ -16,8 +16,10 @@ export const dynamic = "force-dynamic";
 
 const rs = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const day = (d: Date | string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "—";
+  d ? new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : null;
 const th = "whitespace-nowrap px-3 py-2 font-semibold";
+/** A value worth showing: empty cells stay blank, and placeholders typed into the master ("-", "NA") count as empty. */
+const shown = (v: string | null | undefined) => (v && !/^\s*([-—–.]+|n\/?a|nil|none)?\s*$/i.test(v) ? v : null);
 const td = "px-3 py-2";
 
 /**
@@ -138,24 +140,24 @@ export default async function CustomerListPage({ params, searchParams }: { param
                       <Link href={`/customers/firm/${f.uid}`} className="font-medium text-primary hover:underline">{f.name}</Link>
                       {f.code ? <div className="font-mono text-[11px] text-tertiary-foreground">{f.code}</div> : null}
                     </td>
-                    <td className={`${td} whitespace-nowrap`}>{f.type === "Not set" ? <span className="text-muted-foreground">—</span> : f.type}</td>
-                    <td className={td}>{f.firmClass ?? "—"}</td>
-                    <td className={td}><div>{f.contactPerson ?? "—"}</div><div className="font-mono text-xs text-muted-foreground">{f.phone ?? ""}</div></td>
-                    <td className={td}>{f.city ?? "—"}</td>
-                    <td className={`${td} whitespace-nowrap`}>{f.state ?? "—"}</td>
-                    <td className={`${td} font-mono text-xs`}>{f.pincode ?? "—"}</td>
-                    <td className={`${td} font-mono text-xs`}>{f.gstin ?? "—"}</td>
-                    <td className={`${td} min-w-40`}>{f.tallyName ?? "—"}</td>
-                    <td className={td}>{f.servedByUid ? <Link href={`/customers/firm/${f.servedByUid}`} className="hover:underline">{f.servedBy}</Link> : "—"}</td>
-                    <td className={`${td} num text-right`}>{f.serves || "—"}</td>
-                    <td className={td}>{f.route ?? "—"}</td>
-                    <td className={td}>{f.salesOfficer ?? "—"}</td>
+                    <td className={`${td} whitespace-nowrap`}>{f.type === "Not set" ? null : shown(f.type)}</td>
+                    <td className={td}>{shown(f.firmClass)}</td>
+                    <td className={`${td} whitespace-nowrap`}>{shown(f.contactPerson) ? <div>{f.contactPerson}</div> : null}{shown(f.phone) ? <div className="font-mono text-xs text-muted-foreground">{f.phone}</div> : null}</td>
+                    <td className={td}>{shown(f.city)}</td>
+                    <td className={`${td} whitespace-nowrap`}>{shown(f.state)}</td>
+                    <td className={`${td} font-mono text-xs`}>{shown(f.pincode)}</td>
+                    <td className={`${td} font-mono text-xs`}>{shown(f.gstin)}</td>
+                    <td className={`${td} min-w-40`}>{shown(f.tallyName)}</td>
+                    <td className={td}>{f.servedByUid ? <Link href={`/customers/firm/${f.servedByUid}`} className="hover:underline">{f.servedBy}</Link> : null}</td>
+                    <td className={`${td} num text-right`}>{f.serves || null}</td>
+                    <td className={td}>{shown(f.route)}</td>
+                    <td className={td}>{shown(f.salesOfficer)}</td>
                     <td className={td}>{f.priceList ?? <span className="text-muted-foreground">Standard</span>}</td>
-                    <td className={`${td} num text-right`}>{f.creditLimit ? rs(f.creditLimit) : "—"}</td>
+                    <td className={`${td} num text-right`}>{f.creditLimit ? rs(f.creditLimit) : null}</td>
                     <td className={td}>{f.appLogin ? <Pill tone="success">Login</Pill> : <Pill>No login</Pill>}</td>
-                    <td className={`${td} num text-right`}>{f.orders || "—"}</td>
+                    <td className={`${td} num text-right`}>{f.orders || null}</td>
                     <td className={`${td} whitespace-nowrap`}>{day(f.lastOrder)}</td>
-                    <td className={`${td} num text-right`}>{f.value90 ? rs(f.value90) : "—"}</td>
+                    <td className={`${td} num text-right`}>{f.value90 ? rs(f.value90) : null}</td>
                     <td className={`${td} whitespace-nowrap`}>{day(f.created)}</td>
                     <td className={td}>{f.active ? <Pill tone="success">Active</Pill> : <Pill>Inactive</Pill>}</td>
                     {canAdd ? <td className={td}><RowActions slug="distribution" id={f.uid} noun="customer" label={f.name} on={f.active} editHref={`/customers/firm/${f.uid}/edit`} /></td> : null}

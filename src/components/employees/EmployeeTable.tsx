@@ -15,7 +15,7 @@ const WING_OPTIONS = [
 ];
 const select = "h-8 rounded-lg border border-input bg-background px-2 text-[13px] outline-none focus:border-foreground";
 const day = (d: Date | string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "—";
+  d ? new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : null;
 
 /**
  * The employees of one group, with a photo, job, contact, the rest of their Employee Master record and which apps they
@@ -87,22 +87,22 @@ export function EmployeeTable({ rows, departments, canEdit, canManage }: { rows:
                     </span>
                   </Link>
                 </td>
-                <td className="px-3 py-2">{r.designation ?? "—"}</td>
-                <td className="px-3 py-2">{r.department ?? <span className="text-muted-foreground">—</span>}</td>
-                <td className="px-3 py-2 font-mono text-xs">{r.phone ?? "—"}</td>
-                <td className="px-3 py-2 text-[13px]">{r.email ?? "—"}</td>
-                <td className="px-3 py-2">{r.city ?? "—"}</td>
-                <td className="whitespace-nowrap px-3 py-2">{r.state ?? "—"}</td>
-                <td className="px-3 py-2">{r.manager ?? "—"}</td>
-                <td className="num px-3 py-2 text-right">{r.customers || "—"}</td>
+                <td className="px-3 py-2">{r.designation}</td>
+                <td className="px-3 py-2">{r.department}</td>
+                <td className="px-3 py-2 font-mono text-xs">{r.phone}</td>
+                <td className="px-3 py-2 text-[13px]">{r.email}</td>
+                <td className="px-3 py-2">{r.city}</td>
+                <td className="whitespace-nowrap px-3 py-2">{r.state}</td>
+                <td className="px-3 py-2">{r.manager}</td>
+                <td className="num px-3 py-2 text-right">{r.customers || null}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(r.joined)}</td>
-                <td className="whitespace-nowrap px-3 py-2">{r.left ? day(r.left) : "—"}</td>
+                <td className="whitespace-nowrap px-3 py-2">{r.left ? day(r.left) : null}</td>
                 <td className="px-3 py-2">
                   <span className="flex flex-wrap gap-1">
                     {r.employeeApp ? <Pill tone="info" dot={false}>Employee app</Pill> : null}
                     {r.salesforceApp ? <Pill tone="brand" dot={false}>Salesforce app</Pill> : null}
                     {r.dashboard ? <Pill tone="success" dot={false}>Dashboard</Pill> : null}
-                    {!r.employeeApp && !r.salesforceApp && !r.dashboard ? <span className="text-muted-foreground">—</span> : null}
+                    
                   </span>
                 </td>
                 <td className="px-3 py-2">{r.active ? <Pill tone="success">Active</Pill> : <Pill>Left</Pill>}</td>
