@@ -110,10 +110,10 @@ export function Layout({ main, side }: { main: React.ReactNode; side: React.Reac
 /** Tabs as links (?tab=), so each one is its own server render and can be linked to. */
 export function Tabs({ base, on, tabs }: { base: string; on: string; tabs: Array<{ key: string; label: string; count?: number }> }) {
   return (
-    <nav className="-mb-4 flex gap-6 overflow-x-auto border-b border-border">
+    <nav className="flex gap-6 overflow-x-auto overflow-y-hidden border-b border-border pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {tabs.map((t) => (
         <Link key={t.key} href={t.key === tabs[0].key ? base : `${base}?tab=${t.key}`} scroll={false}
-          className={cn("-mb-px shrink-0 border-b-2 pb-2.5 text-[13px]",
+          className={cn("-mb-px shrink-0 border-b-2 pb-3 text-[13px] leading-5",
             on === t.key ? "border-foreground font-medium text-foreground" : "border-transparent text-tertiary-foreground hover:text-foreground")}>
           {t.label}{t.count ? <span className="ml-1.5 tabular-nums text-tertiary-foreground">{t.count.toLocaleString("en-IN")}</span> : null}
         </Link>
