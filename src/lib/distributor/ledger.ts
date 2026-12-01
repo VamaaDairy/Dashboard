@@ -1,7 +1,7 @@
 import "server-only";
 import { one, query } from "@/lib/db";
 import { fetchLedgerVouchers, getTree } from "@/lib/outstandings/tally";
-import { asPartyVoucher, partyVouchers, type TallyVoucher, type VoucherBill, type VoucherItem } from "@/lib/tally/vouchers";
+import { asPartyVoucher, partyVouchers, type TallyVoucher, type VoucherBill, type VoucherDetails, type VoucherItem } from "@/lib/tally/vouchers";
 import { syncStatus } from "@/lib/tally/sync";
 
 /**
@@ -113,8 +113,8 @@ async function fromCopy(ledger: string, months: number): Promise<DistLedger | nu
   ]);
   if (!st.lastOk || !led || !st.copiedFrom || st.copiedFrom > ymd(from)) return null;
   // every voucher on this ledger from the start of the period (later-dated ones too, so the opening comes out right)
-  const vs = await query<{ id: string; date: string; type: string; number: string | null; narration: string | null; reference: string | null }>(
-    `select v.id, to_char(v.date, 'YYYY-MM-DD') as date, v.type, v.number, v.narration, v.reference
+  const vs = await query<{ id: string; date: string; type: string; number: string | null; narration: string | null; reference: string | null; details: VoucherDetails | null }>(
+    `select v.id, to_char(v.date, 'YYYY-MM-DD') as date, v.type, v.number, v.narration, v.reference, v.details
        from tally_voucher v
       where v.date >= $2 and exists (select 1 from tally_voucher_entry e where e.voucher_id = v.id and e.ledger = $1)
       order by v.date, v.id`,
@@ -123,8 +123,8 @@ async function fromCopy(ledger: string, months: number): Promise<DistLedger | nu
   const ids = vs.map((v) => v.id);
   const [entries, items, bills] = await Promise.all([
     query<{ voucher_id: string; ledger: string; amount: string }>(`select voucher_id, ledger, amount from tally_voucher_entry where voucher_id = any($1::bigint[]) order by voucher_id, line`, [ids]),
-    query<{ voucher_id: string; item: string; qty: string | null; rate: string | null; discount: string; amount: string; batch: string | null }>(
-      `select voucher_id, item, qty, rate, discount, amount, batch from tally_voucher_item where voucher_id = any($1::bigint[]) order by voucher_id, line`, [ids]),
+    query<{ voucher_id: string; item: string; qty: string | null; rate: string | null; discount: string; amount: string; batch: string | null; hsn: string | null; godown: string | null }>(
+      `select voucher_id, item, qty, rate, discount, amount, batch, hsn, godown from tally_voucher_item where voucher_id = any($1::bigint[]) order by voucher_id, line`, [ids]),
     query<{ voucher_id: string; ledger: string; name: string; type: string | null; amount: string }>(
       `select voucher_id, ledger, name, type, amount from tally_voucher_bill where voucher_id = any($1::bigint[]) order by voucher_id, line`, [ids]),
   ]);
@@ -141,7 +141,8 @@ async function fromCopy(ledger: string, months: number): Promise<DistLedger | nu
     return asPartyVoucher({
       id: Number(v.id), date: v.date, type: v.type, number: v.number ?? "", narration: v.narration ?? "", reference: v.reference ?? "",
       entries: own,
-      items: (iOf.get(v.id) ?? []).map((i): VoucherItem => ({ name: i.item, qty: i.qty ?? "", rate: i.rate ?? "", discount: Number(i.discount), amount: Number(i.amount), batch: i.batch })),
+      details: v.details,
+      items: (iOf.get(v.id) ?? []).map((i): VoucherItem => ({ name: i.item, qty: i.qty ?? "", rate: i.rate ?? "", discount: Number(i.discount), amount: Number(i.amount), batch: i.batch, hsn: i.hsn, godown: i.godown })),
     }, ledger);
   });
   const closing = r2(Number(led.closing));

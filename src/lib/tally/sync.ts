@@ -92,14 +92,14 @@ export async function saveVouchers(c: PoolClient, vs: RawVoucher[]): Promise<voi
   for (let i = 0; i < keep.length; i += 500) {
     const part = keep.slice(i, i + 500);
     const { rows } = await c.query<{ id: string }>(
-      `insert into tally_voucher (id, guid, alter_id, date, type, number, narration, reference, synced_at)
-       select id, guid, alter_id, date, type, number, narration, reference, now()
-         from jsonb_to_recordset($1::jsonb) as x(id bigint, guid text, alter_id bigint, date date, type text, number text, narration text, reference text)
+      `insert into tally_voucher (id, guid, alter_id, date, type, number, narration, reference, details, synced_at)
+       select id, guid, alter_id, date, type, number, narration, reference, details, now()
+         from jsonb_to_recordset($1::jsonb) as x(id bigint, guid text, alter_id bigint, date date, type text, number text, narration text, reference text, details jsonb)
        on conflict (id) do update set guid = excluded.guid, alter_id = excluded.alter_id, date = excluded.date, type = excluded.type,
-         number = excluded.number, narration = excluded.narration, reference = excluded.reference, synced_at = now()
+         number = excluded.number, narration = excluded.narration, reference = excluded.reference, details = excluded.details, synced_at = now()
          where tally_voucher.alter_id <= excluded.alter_id
        returning id`,
-      [JSON.stringify(part.map((v) => ({ id: v.id, guid: v.guid, alter_id: v.alterId, date: v.date, type: v.type, number: v.number || null, narration: v.narration || null, reference: v.reference || null })))],
+      [JSON.stringify(part.map((v) => ({ id: v.id, guid: v.guid, alter_id: v.alterId, date: v.date, type: v.type, number: v.number || null, narration: v.narration || null, reference: v.reference || null, details: v.details })))],
     );
     const written = new Set(rows.map((r) => Number(r.id)));
     const fresh = part.filter((v) => written.has(v.id));
@@ -109,7 +109,7 @@ export async function saveVouchers(c: PoolClient, vs: RawVoucher[]): Promise<voi
     await c.query(`delete from tally_voucher_item where voucher_id = any($1::bigint[])`, [ids]);
     await c.query(`delete from tally_voucher_bill where voucher_id = any($1::bigint[])`, [ids]);
     const entries = fresh.flatMap((v) => v.entries.map((e, line) => ({ voucher_id: v.id, line, ledger: e.ledger, amount: e.amount })));
-    const items = fresh.flatMap((v) => v.items.map((it, line) => ({ voucher_id: v.id, line, item: it.name, qty: it.qty || null, rate: it.rate || null, discount: it.discount, amount: it.amount, batch: it.batch })));
+    const items = fresh.flatMap((v) => v.items.map((it, line) => ({ voucher_id: v.id, line, item: it.name, qty: it.qty || null, rate: it.rate || null, discount: it.discount, amount: it.amount, batch: it.batch, hsn: it.hsn ?? null, godown: it.godown ?? null })));
     const bills = fresh.flatMap((v) => v.entries.flatMap((e) => e.bills.map((b) => ({ ledger: e.ledger, ...b }))).map((b, line) => ({ voucher_id: v.id, line, ledger: b.ledger, name: b.name, type: b.type || null, amount: b.amount })));
     if (entries.length) await c.query(
       `insert into tally_voucher_entry (voucher_id, line, ledger, amount)
@@ -117,9 +117,9 @@ export async function saveVouchers(c: PoolClient, vs: RawVoucher[]): Promise<voi
       [JSON.stringify(entries)],
     );
     if (items.length) await c.query(
-      `insert into tally_voucher_item (voucher_id, line, item, qty, rate, discount, amount, batch)
-       select voucher_id, line, item, qty, rate, discount, amount, batch
-         from jsonb_to_recordset($1::jsonb) as x(voucher_id bigint, line int, item text, qty text, rate text, discount numeric, amount numeric, batch text)`,
+      `insert into tally_voucher_item (voucher_id, line, item, qty, rate, discount, amount, batch, hsn, godown)
+       select voucher_id, line, item, qty, rate, discount, amount, batch, hsn, godown
+         from jsonb_to_recordset($1::jsonb) as x(voucher_id bigint, line int, item text, qty text, rate text, discount numeric, amount numeric, batch text, hsn text, godown text)`,
       [JSON.stringify(items)],
     );
     if (bills.length) await c.query(

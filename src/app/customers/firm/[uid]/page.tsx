@@ -11,7 +11,7 @@ import { userFromToken } from "@/lib/access-server";
 import { CUSTOMER_KINDS, firmOrders, firmProfile, servedFirms } from "@/lib/customers";
 import { firmExtras, firmMore, type FirmExtras, type TimelineItem } from "@/lib/profiles";
 import { LEDGER_MONTHS, distLedger, type DistLedger } from "@/lib/distributor/ledger";
-import type { TallyVoucher } from "@/lib/tally/vouchers";
+import type { TallyVoucher, VoucherParty } from "@/lib/tally/vouchers";
 import { cn } from "@/lib/utils";
 import { VoucherSheet } from "@/components/profile/VoucherSheet";
 
@@ -407,13 +407,32 @@ function Voucher({ v, kind, party, balance }: { v: TallyVoucher; kind: string; p
   const label = "text-[12px] text-tertiary-foreground";
   const cell = "py-2.5 pr-4 align-top last:pr-0";
   const num = "py-2.5 pr-4 text-right tabular-nums whitespace-nowrap last:pr-0";
+  const d = v.details ?? {};
   const facts: Array<[string, React.ReactNode]> = ([
     ["Voucher type", v.type],
     ["Date", day(v.date)],
-    ["Party", party],
-    ["Reference", v.reference || null],
+    ["Party ledger", party],
+    ["Reference", v.reference ? `${v.reference}${d.referenceDate ? ` · ${day(d.referenceDate)}` : ""}` : null],
+    ["Place of supply", d.placeOfSupply],
     ["Balance after", owedText(balance)],
   ] as Array<[string, React.ReactNode]>).filter(([, x]) => x);
+  const more: Array<[string, React.ReactNode]> = ([
+    ["IRN", d.irn ? <span className="break-all font-mono text-[12px]">{d.irn}</span> : null],
+    ["Ack no.", d.ackNo ? `${d.ackNo}${d.ackDate ? ` · ${day(d.ackDate)}` : ""}` : null],
+    ["Dispatch doc no.", d.dispatchDoc],
+    ["Dispatched through", d.dispatchedThrough],
+    ["Destination", d.destination],
+    ["Vehicle no.", d.vehicle],
+    ["Order no.", d.orderRef],
+    ["Terms of delivery", d.terms],
+    ["Payment due", d.dueDate],
+    ["Our GSTIN", d.ourGstin ? <span className="font-mono text-[13px]">{d.ourGstin}</span> : null],
+    ["Entered by", d.enteredBy],
+    ["Last changed", d.alteredAt ? `${day(d.alteredAt.slice(0, 10))}, ${d.alteredAt.slice(11)}` : null],
+  ] as Array<[string, React.ReactNode]>).filter(([, x]) => x);
+  const parties = ([["Bill to", d.billTo], ["Ship to", d.shipTo], ["Dispatch from", d.dispatchFrom]] as Array<[string, VoucherParty | undefined]>).filter(([, p]) => p);
+  const godowns = v.items.some((it) => it.godown);
+  const hsns = v.items.some((it) => it.hsn);
   return (
     <div className="space-y-8 text-[14px]">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
@@ -426,20 +445,44 @@ function Voucher({ v, kind, party, balance }: { v: TallyVoucher; kind: string; p
           <div className="text-[26px] font-semibold tabular-nums text-foreground">{money(Math.abs(v.partyAmount))}</div>
         </div>
       </header>
-      <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3">
         {facts.map(([k, x]) => <div key={k}><dt className={label}>{k}</dt><dd className="mt-0.5 text-foreground">{x}</dd></div>)}
       </dl>
+      {parties.length ? (
+        <div className="grid gap-x-10 gap-y-6 border-t border-border pt-5 sm:grid-cols-2 lg:grid-cols-3">
+          {parties.map(([k, p]) => (
+            <section key={k}>
+              <h3 className={label}>{k}</h3>
+              <div className="mt-1 font-semibold text-foreground">{p!.name}</div>
+              {p!.address.map((a, j) => <div key={j} className="text-foreground/80">{a}</div>)}
+              {[p!.place, [p!.state, p!.pincode].filter(Boolean).join(" - "), p!.country !== "India" ? p!.country : null].filter(Boolean).length
+                ? <div className="text-foreground/80">{[p!.place, [p!.state, p!.pincode].filter(Boolean).join(" - "), p!.country !== "India" ? p!.country : null].filter(Boolean).join(", ")}</div> : null}
+              {p!.gstin ? <div className="mt-1 text-foreground/80">GSTIN <span className="font-mono text-[13px] text-foreground">{p!.gstin}</span>{p!.regType ? <span className="text-tertiary-foreground"> · {p!.regType}</span> : null}</div> : null}
+            </section>
+          ))}
+        </div>
+      ) : null}
       {v.items.length ? (
         <section>
           <h3 className="mb-1 text-[13px] font-semibold text-foreground">Items</h3>
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead><tr className={label}><th className={`${cell} text-left font-normal`}>Item</th><th className={`${cell} text-left font-normal`}>Batch</th><th className={`${num} font-normal`}>Quantity</th><th className={`${num} font-normal`}>Rate</th><th className={`${num} font-normal`}>Amount</th></tr></thead>
+              <thead><tr className={label}>
+                <th className={`${cell} w-8 text-left font-normal`}>#</th>
+                <th className={`${cell} text-left font-normal`}>Item</th>
+                {hsns ? <th className={`${cell} text-left font-normal`}>HSN</th> : null}
+                <th className={`${cell} text-left font-normal`}>Batch</th>
+                {godowns ? <th className={`${cell} text-left font-normal`}>Godown</th> : null}
+                <th className={`${num} font-normal`}>Quantity</th><th className={`${num} font-normal`}>Rate</th><th className={`${num} font-normal`}>Amount</th>
+              </tr></thead>
               <tbody>
                 {v.items.map((it, j) => (
                   <tr key={j} className="border-t border-border">
+                    <td className={`${cell} text-tertiary-foreground`}>{j + 1}</td>
                     <td className={cell}>{it.name}</td>
+                    {hsns ? <td className={`${cell} font-mono text-[12px] text-foreground/70`}>{it.hsn}</td> : null}
                     <td className={`${cell} font-mono text-[12px] text-foreground/70`}>{it.batch}</td>
+                    {godowns ? <td className={`${cell} text-foreground/70`}>{it.godown}</td> : null}
                     <td className={num}>{it.qty}</td>
                     <td className={num}>{it.rate}{it.discount ? ` · ${it.discount}% off` : ""}</td>
                     <td className={num}>{money(it.amount)}</td>
@@ -490,6 +533,11 @@ function Voucher({ v, kind, party, balance }: { v: TallyVoucher; kind: string; p
           <h3 className="mb-1 text-[13px] font-semibold text-foreground">Narration</h3>
           <p className="break-words text-foreground/80">{v.narration}</p>
         </section>
+      ) : null}
+      {more.length ? (
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-3 border-t border-border pt-5 sm:grid-cols-3">
+          {more.map(([k, x]) => <div key={k}><dt className={label}>{k}</dt><dd className="mt-0.5 text-foreground">{x}</dd></div>)}
+        </dl>
       ) : null}
     </div>
   );
