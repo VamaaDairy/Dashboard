@@ -7,7 +7,7 @@ import { Panel, Pill } from "@/components/cn/ui";
 import { Stat } from "@/app/app-orders/parts";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
-import { billingDay, billsOf, nextVoucherNo, validDate } from "@/lib/route-orders/data";
+import { billingDay, billsOf, fyOf, nextVoucherNo, validDate } from "@/lib/route-orders/data";
 import type { VoucherLine } from "@/lib/route-orders/calc";
 import { cancelBillAction, issueBillsAction } from "../actions";
 import { ConfirmButton } from "../confirm-button";
@@ -137,6 +137,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                   <label className="text-xs font-medium">First bill number
                     <input type="number" name="startNo" min={1} defaultValue={next} required className="mt-1 block h-9 w-32 rounded-lg border border-input bg-background px-3 text-sm font-normal" />
                   </label>
+                  <p className="self-center text-xs text-muted-foreground">VD/{fyOf(date)}/{next} is the next number free in Tally too.</p>
                   <Button type="submit">Make {day.ready.length} bill{day.ready.length === 1 ? "" : "s"}</Button>
                 </form>
               ) : null}
