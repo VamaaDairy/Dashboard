@@ -44,9 +44,12 @@ export interface DistLedger {
   readAt: string;
   /** Tally couldn't be reached: this is the last copy */
   stale: boolean;
+  /** all time while our copy of Tally is still being filled: it starts at [from], not at the start of the books */
+  partial?: boolean;
 }
 
-export const LEDGER_MONTHS = [1, 3, 6, 12] as const;
+/** The periods a ledger can be read for, in months; 0 is all time (from the start of the books). */
+export const LEDGER_MONTHS = [1, 3, 6, 12, 0] as const;
 const KEEP_MS = 15 * 60_000;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -105,13 +108,19 @@ async function readFromTally(ledger: string, months: number): Promise<Omit<DistL
 /** The ledger from our copy of Tally, or null when the copy doesn't have it (yet) for the whole period. */
 async function fromCopy(ledger: string, months: number): Promise<DistLedger | null> {
   const now = new Date();
-  const from = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
   const to = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const [st, led] = await Promise.all([
     syncStatus(),
     one<{ closing: string }>(`select closing from tally_ledger where name = $1`, [ledger]),
   ]);
-  if (!st.lastOk || !led || !st.copiedFrom || st.copiedFrom > ymd(from)) return null;
+  // the copy holds every voucher from here on: what it has ever been filled back to, or the re-fill's reach
+  const held = [st.filledFrom, st.copiedFrom].filter((x): x is string => !!x).sort()[0] ?? null;
+  if (!st.lastOk || !led || !held) return null;
+  // all time: from the start of the books, or from as far back as the copy reaches while it is still filling
+  const allTime = months === 0;
+  const books = st.booksFrom ?? "2023-04-01";
+  const from = allTime ? new Date(`${held > books ? held : books}T00:00:00`) : new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+  if (!allTime && held > ymd(from)) return null;
   // every voucher on this ledger from the start of the period (later-dated ones too, so the opening comes out right)
   const vs = await query<{ id: string; date: string; type: string; number: string | null; narration: string | null; reference: string | null; details: VoucherDetails | null }>(
     `select v.id, to_char(v.date, 'YYYY-MM-DD') as date, v.type, v.number, v.narration, v.reference, v.details
@@ -164,6 +173,7 @@ async function fromCopy(ledger: string, months: number): Promise<DistLedger | nu
     readAt: new Date(st.lastOk).toISOString(),
     // Tally has been unreachable since the copy last caught up
     stale: !!st.lastErrorAt && new Date(st.lastErrorAt) > new Date(st.lastOk) && Date.now() - new Date(st.lastOk).getTime() > 3 * 60_000,
+    ...(allTime && held > books ? { partial: true } : {}),
   };
 }
 
@@ -172,6 +182,8 @@ export async function distLedger(ledger: string, months: number): Promise<DistLe
   const m = (LEDGER_MONTHS as readonly number[]).includes(months) ? months : 3;
   const copy = await fromCopy(ledger, m).catch((e) => { console.error("ledger copy", ledger, e instanceof Error ? e.message : e); return null; });
   if (copy) return copy;
+  // all time is only ever read from the copy: asking Tally for years of a ledger at once is too heavy for it
+  if (m === 0) return null;
   const kept = await one<{ data: DistLedger; read_at: Date }>(`select data, read_at from tally_ledger_cache where ledger = $1 and months = $2`, [ledger, m]);
   if (kept && Date.now() - new Date(kept.read_at).getTime() < KEEP_MS) return { ...kept.data, stale: false };
   try {

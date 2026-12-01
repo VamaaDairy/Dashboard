@@ -42,7 +42,7 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "ok  " : "FAI
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   process.env.TALLY_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const { query, one } = await import("../src/lib/db");
-  const reset = async () => { await query(`delete from tally_voucher`); await query(`delete from tally_ledger`); await query(`delete from tally_group`); await query(`update tally_sync set alt_vch_id=0, alt_mst_id=0, vch_alter_id=0, backfill_to=null, books_from=null, check_month=null, masters_at=null, last_ok=null, last_change=null, last_error=null, last_error_at=null`); };
+  const reset = async () => { await query(`delete from tally_voucher`); await query(`delete from tally_ledger`); await query(`delete from tally_group`); await query(`update tally_sync set alt_vch_id=0, alt_mst_id=0, vch_alter_id=0, backfill_to=null, books_from=null, check_month=null, filled_from=null, masters_at=null, last_ok=null, last_change=null, last_error=null, last_error_at=null`); };
   await reset();
   const { runTallySync } = await import("../src/lib/tally/sync");
   const { distLedger } = await import("../src/lib/distributor/ledger");
@@ -56,6 +56,13 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "ok  " : "FAI
     check(!!L && L.entries.length === 3 && L.closing === 800 && L.opening === 0, `ledger from the copy: 3 entries, opening 0, closing 800 (${L?.entries.length}, ${L?.opening}, ${L?.closing})`);
     check(!!L?.entries.find((e) => e.voucher?.number === "VD/2")?.voucher?.items[0]?.batch, "a bill opens with its items and batch");
     check(L?.entries.find((e) => e.voucher?.number === "R/3")?.voucher?.bills[0]?.name === "VD/1", "a payment shows the bill it was set against");
+    const all = await distLedger(P, 0);
+    check(!!all && all.entries.length === 3 && !all.partial && all.opening === 0 && all.closing === 800, `all time: every voucher since the start of the books (${all?.entries.length}, partial ${all?.partial})`);
+    // a re-fill (as after the voucher details) starts again from today: the older part of the copy still counts
+    await query(`update tally_sync set backfill_to = '2099-12-31'`);
+    const during = await distLedger(P, 3);
+    check(!!during && during.entries.length === 3 && !!during.entries[0].voucher, "while the copy is re-filled, the ledger still reads the copy");
+    await query(`update tally_sync set backfill_to = null`);
 
     // an edit, a new voucher and a deletion in Tally
     T.vouchers[1].amt = 600; T.vouchers[1].alter = 101;

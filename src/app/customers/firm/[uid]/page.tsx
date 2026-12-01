@@ -345,7 +345,7 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
       {LEDGER_MONTHS.map((m) => (
         <Link key={m} href={`${base}&months=${m}`} scroll={false}
           className={cn(m === months ? "font-medium text-foreground" : "text-tertiary-foreground hover:text-foreground")}>
-          {m === 1 ? "This month" : m === 12 ? "1 year" : `${m} months`}
+          {m === 0 ? "All time" : m === 1 ? "This month" : m === 12 ? "1 year" : `${m} months`}
         </Link>
       ))}
     </div>
@@ -367,7 +367,7 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
         { label: "Paid & credited", value: rs(ledger.totals.credit), note: count(ledger.entries.filter((e) => e.credit > 0).length) },
         { label: "Closing", value: owedText(ledger.closing), note: day(ledger.to) ?? undefined },
       ]} />
-      <Card title="Ledger (Tally)" note={name} action={periods}>
+      <Card title="Ledger (Tally)" note={ledger.partial ? `${name} · older entries are still being copied from Tally: shown from ${day(ledger.from)}` : name} action={periods}>
         {rows.length ? (
           <Table head={["Date", "Entry", "Voucher no.", "Particulars", "Debit", "Credit", "Balance"]} right={[4, 5, 6]}>
             {rows.map((e, i) => {

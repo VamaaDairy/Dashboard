@@ -210,7 +210,9 @@ export async function runTallySync(): Promise<SyncRun> {
         await tx((c) => saveVouchers(c, vs));
         out.backfilled += vs.length;
         backfillTo = lo <= booksFrom ? null : addDays(lo, -1);
-        await client.query(`update tally_sync set backfill_to = $1 where id = 1`, [backfillTo ? ymd(backfillTo) : null]);
+        // how far back the copy has ever been filled: only ever moves back
+        await client.query(`update tally_sync set backfill_to = $1, filled_from = least(coalesce(filled_from, $2::date), $2::date) where id = 1`,
+          [backfillTo ? ymd(backfillTo) : null, ymd(lo)]);
       }
       out.backfillTo = backfillTo ? ymd(backfillTo) : null;
 
@@ -245,14 +247,21 @@ export async function runTallySync(): Promise<SyncRun> {
 }
 
 /** Where the copy stands, for the screens: when Tally was last read, and how far back the copy goes. */
-export async function syncStatus(): Promise<{ lastOk: Date | null; lastError: string | null; lastErrorAt: Date | null; copiedFrom: string | null; complete: boolean }> {
-  const r = await one<{ last_ok: Date | null; last_error: string | null; last_error_at: Date | null; backfill_to: Date | null; books_from: Date | null }>(
-    `select last_ok, last_error, last_error_at, backfill_to, books_from from tally_sync where id = 1`,
+export async function syncStatus(): Promise<{
+  lastOk: Date | null; lastError: string | null; lastErrorAt: Date | null; copiedFrom: string | null; complete: boolean;
+  /** the copy holds every voucher dated from this day (yyyy-mm-dd) */
+  filledFrom: string | null;
+  booksFrom: string | null;
+}> {
+  const r = await one<{ last_ok: Date | null; last_error: string | null; last_error_at: Date | null; backfill_to: Date | null; books_from: Date | null; filled_from: Date | null }>(
+    `select last_ok, last_error, last_error_at, backfill_to, books_from, filled_from from tally_sync where id = 1`,
   );
   const to = r?.backfill_to ? dateOf(r.backfill_to) : null;
   return {
     lastOk: r?.last_ok ?? null, lastError: r?.last_error ?? null, lastErrorAt: r?.last_error_at ?? null,
     copiedFrom: to ? (to.getTime() === FAR.getTime() ? null : ymd(addDays(to, 1))) : r?.books_from ? ymd(dateOf(r.books_from)) : null,
     complete: !!r?.last_ok && !to,
+    filledFrom: r?.filled_from ? ymd(dateOf(r.filled_from)) : null,
+    booksFrom: r?.books_from ? ymd(dateOf(r.books_from)) : null,
   };
 }
