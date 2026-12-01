@@ -310,6 +310,8 @@ const WORKING: NavSection[] = [
             ],
           },
           dash.d2cSales,
+          // complaints raised in the Gaia app, through to the refund or rejection
+          { href: "/cn?source=d2c", key: "cn", label: "Complaints", icon: ClipboardCheck },
         ],
       },
       {
@@ -373,7 +375,11 @@ const WORKING: NavSection[] = [
   {
     id: "distributor", label: "Distributor & Retail", icon: Network,
     groups: [
-      { label: "Orders", items: items(distAppOrders, salesStock, dash.distSales) },
+      {
+        label: "Orders",
+        // complaints from the Distributors app and sales officers, through to the credit note, sales return or rejection
+        items: items(distAppOrders, salesStock, dash.distSales, { href: "/cn?source=trade", key: "cn", label: "Complaints", icon: ClipboardCheck }),
+      },
       {
         label: "Customers & products",
         items: items(
