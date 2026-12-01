@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 const LOGIN: Record<string, string> = { distributor: "Distributor app", retailer: "Retailer app", salesman: "Sales officer" };
 const TABS = ["overview", "ledger", "sales", "prices", "network", "accounts", "activity"] as const;
-const SOURCE: Record<string, string> = { list: "Own price list", channel: "Channel price", product: "Base DP" };
+const SOURCE: Record<string, string> = { retailer: "Retailer price", distributor: "Distributor price", product: "Base DP, no price set" };
 type Tab = (typeof TABS)[number];
 
 /**
@@ -226,22 +226,28 @@ export default async function FirmProfilePage({ params, searchParams }: { params
       ) : null}
 
       {tab === "prices" ? (
-        <Card title="What the Gaia app charges them" note={`${f.priceList ? `Price list ${f.priceList}` : "No own price list, so channel prices"} · the same prices their orders use`}
-          action={<A href={`/price-list/overview?customer=${f.uid}`} className="text-[13px]">Compare in Prices →</A>}>
+        <Card title={`What the Gaia ${more.app === "retail" ? "Retail" : "Distributors"} app shows them`}
+          note={`The ${more.app === "retail" ? "Retail" : "Distributor"} app's product list, at ${f.priceList ? `their price list ${f.priceList}` : `the ${more.app === "retail" ? "Retailer" : "Distributor"} price`} from the Prices page · the same prices their orders use`}
+          action={<A href={`/price-list/customers?c=${f.uid}`} className="text-[13px]">Open in Prices →</A>}>
           {more.prices.length ? (
             <Table head={["Product", "SKU", "MRP", "Their price", "Below MRP", "From"]} right={[2, 3, 4]}>
               {more.prices.map((p) => (
                 <tr key={p.sku}>
-                  <td className={td}>{p.name}</td>
+                  <td className={td}>{p.name}{p.size ? <span className="text-foreground/60"> · {p.size}</span> : null}</td>
                   <td className={`${td} font-mono text-[12px] text-foreground/70`}>{p.sku}</td>
-                  <td className={tdNum}>{p.mrp ? rs(p.mrp) : "—"}</td>
-                  <td className={`${tdNum} font-medium`}>₹{p.price.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</td>
-                  <td className={`${tdNum} text-foreground/70`}>{p.mrp ? `${Math.round(((p.mrp - p.price) / p.mrp) * 1000) / 10}%` : "—"}</td>
-                  <td className={`${td} text-foreground/70`}>{p.source === "list" && p.list ? p.list : SOURCE[p.source]}</td>
+                  <td className={tdNum}>{p.mrp ? rs(p.mrp) : ""}</td>
+                  <td className={`${tdNum} font-medium`}>{p.price !== null ? `₹${p.price.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : ""}</td>
+                  <td className={`${tdNum} text-foreground/70`}>{p.mrp && p.price !== null ? `${Math.round(((p.mrp - p.price) / p.mrp) * 1000) / 10}%` : ""}</td>
+                  <td className={`${td} text-foreground/70`}>
+                    {p.source === null ? <span className="text-destructive">No price, hidden in their app</span>
+                      : p.source === "list" && p.list ? p.list
+                      : p.source === "product" ? <span className="text-destructive">{SOURCE.product}</span>
+                      : SOURCE[p.source]}
+                  </td>
                 </tr>
               ))}
             </Table>
-          ) : <Empty>No products are priced for them, so the app shows them nothing to order.</Empty>}
+          ) : <Empty>Their app has no products on sale.</Empty>}
         </Card>
       ) : null}
 

@@ -145,7 +145,7 @@ export interface PricedCustomer {
   active: boolean;
   listUid: string | null;
   list: string | null;
-  /** products their list prices (0 = pays channel prices) */
+  /** products their list prices (0 = pays standard prices) */
   listPriced: number;
 }
 
@@ -173,7 +173,7 @@ export async function pricedCustomers(f: { q?: string; channel?: string; list?: 
 export interface CustomerSheetRow {
   product: PriceRow;
   pays: FirmPrice | null;
-  /** what the customer's channel would charge without a list */
+  /** the Prices page's standard price for them without a list: Retailer price for retailers, else Distributor price */
   channelPrice: number | null;
   pack: number | null;
 }
@@ -200,20 +200,15 @@ export async function customerSheet(uid: string): Promise<CustomerSheet | null> 
     [uid],
   );
   if (!customer) return null;
-  const [products, pays, rates, chan, costs] = await Promise.all([
-    standardPrices(),
-    firmPrices(uid),
-    channelRates(),
-    one<{ uid: string }>(`select channel_uid as uid from fp_firm where uid = $1`, [uid]),
-    packCosts(),
-  ]);
+  const [products, pays, costs] = await Promise.all([standardPrices(), firmPrices(uid), packCosts()]);
+  const retail = (customer.channelCode ?? "").toUpperCase() === "RT";
   const bySku = new Map(pays.map((p) => [p.sku, p]));
   return {
     customer,
     rows: products.filter((p) => p.inApp).map((p) => ({
       product: p,
       pays: bySku.get(p.sku) ?? null,
-      channelPrice: chan?.uid ? rates.get(p.uid)?.get(chan.uid) ?? null : null,
+      channelPrice: (retail ? p.rt : p.db) ?? null,
       pack: packFor(costs, p.sku)?.perPc ?? null,
     })),
   };

@@ -159,7 +159,7 @@ export function RemoveCustomer({ listUid, firmUid, name }: { listUid: string; fi
       disabled={pending}
       title={`Take ${name} off this list`}
       onClick={() => {
-        if (!window.confirm(`Take ${name} off this list? They will pay their channel price.`)) return;
+        if (!window.confirm(`Take ${name} off this list? They will pay the standard price.`)) return;
         start(async () => { await removeCustomerAction(listUid, firmUid); router.refresh(); });
       }}
       className="rounded p-1 text-foreground/75 hover:bg-muted hover:text-foreground"
@@ -222,7 +222,7 @@ export function ListSettings({ uid, name, grp }: { uid: string; name: string; gr
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={pending} className={btn} onClick={() => { const n = window.prompt("Price list name", name); if (n && n !== name) run({ name: n }); }}>Rename</button>
       <button type="button" disabled={pending} className={btn} onClick={() => { const g = window.prompt("Group (MFS, Institution, Admin, OD ...)", grp ?? ""); if (g !== null && g !== grp) run({ grp: g }); }}>Group</button>
-      <button type="button" disabled={pending} className={btn} onClick={() => { if (window.confirm(`Remove ${name}? Its customers go back to their channel price.`)) run({ active: false }); }}>Remove list</button>
+      <button type="button" disabled={pending} className={btn} onClick={() => { if (window.confirm(`Remove ${name}? Its customers go back to the standard price.`)) run({ active: false }); }}>Remove list</button>
     </div>
   );
 }
@@ -319,7 +319,7 @@ export function CustomerListSelect({ firmUid, current, lists }: {
         aria-label="Price list"
         className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm font-medium disabled:opacity-50 sm:w-72"
       >
-        <option value="">No list - channel prices</option>
+        <option value="">No list - standard prices</option>
         {[...groups].map(([g, ls]) => (
           <optgroup key={g} label={g}>
             {ls.map((l) => <option key={l.uid} value={l.uid}>{l.name}</option>)}

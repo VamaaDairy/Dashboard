@@ -8,11 +8,11 @@ import { CustomerCheckPicker } from "../editors";
 export const dynamic = "force-dynamic";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-const SOURCE: Record<string, string> = { list: "own list", channel: "channel price", product: "base DP" };
+const SOURCE: Record<string, string> = { list: "own list", retailer: "retailer price", distributor: "distributor price", product: "base DP (no price set)" };
 
 /**
- * Every price on one screen, to keep an eye on them: products down the left, every channel (Distributor,
- * Retailer, Super Stockist, MFS ...) and every party price list across the top. Pick a customer to add a
+ * Every price on one screen, to keep an eye on them: products down the left, the Distributor and Retailer prices
+ * and every party price list across the top. Pick a customer to add a
  * column with exactly what the Gaia app charges them, and why.
  */
 export default async function PriceOverviewPage({ searchParams }: { searchParams: Promise<{ customer?: string; group?: string; q?: string }> }) {
@@ -64,7 +64,7 @@ export default async function PriceOverviewPage({ searchParams }: { searchParams
             <div>
               <Link href={`/price-list/customers?c=${check.uid}`} className="font-semibold hover:underline">{check.name}</Link> <span className="font-mono text-foreground/75">{check.code}</span>
               <span className="text-foreground/75"> · {[check.channel, check.city].filter(Boolean).join(", ")}</span>
-              <span className="text-foreground/75"> · price list: </span><span className="font-medium">{check.list ?? "none (channel prices)"}</span>
+              <span className="text-foreground/75"> · price list: </span><span className="font-medium">{check.list ?? "none (standard prices)"}</span>
             </div>
             <Link href={link({ customer: undefined })} className="inline-flex items-center gap-1 text-foreground/75 hover:text-foreground"><X className="size-3.5" /> Close</Link>
           </div>
@@ -77,7 +77,7 @@ export default async function PriceOverviewPage({ searchParams }: { searchParams
               <tr>
                 <th rowSpan={2} className={cn(head, "left-0 z-20 min-w-60 border-r border-foreground/10 text-left")}>Product</th>
                 {check ? <th rowSpan={2} className={cn(head, "border-r border-foreground/10 text-foreground")}>{check.name.length > 18 ? `${check.name.slice(0, 18)}…` : check.name}<div className="font-normal">pays in app</div></th> : null}
-                <th colSpan={1 + chans.length} className={cn(head, "border-r border-b border-foreground/10 text-center")}>MRP & channels</th>
+                <th colSpan={1 + chans.length} className={cn(head, "border-r border-b border-foreground/10 text-center")}>MRP & standard prices</th>
                 {[...byGroup].map(([g, ls]) => (
                   <th key={g} colSpan={ls.length} className={cn(head, "border-r border-b border-foreground/10 text-center")}>{g}</th>
                 ))}
@@ -158,7 +158,7 @@ export default async function PriceOverviewPage({ searchParams }: { searchParams
           </table>
         </div>
         <p className="text-[12px] text-foreground/75">
-          &quot;-&quot; means the list does not price that product, so its customers pay their channel price.
+          &quot;-&quot; means the list does not price that product, so its customers pay the Distributor price (Retailer price for retailers).
         </p>
       </div>
     </div>

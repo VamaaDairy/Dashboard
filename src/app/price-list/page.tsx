@@ -78,7 +78,6 @@ export default async function SkuPricesPage({ searchParams }: { searchParams: Pr
 function SkuDetail({ card, canEdit }: { card: SkuCard; canEdit: boolean }) {
   const { product: p } = card;
   const listed = card.lists.filter((l) => l.price !== null);
-  const others = card.channels.filter((c) => c.price && c.code !== "DB" && c.code !== "RT");
 
   return (
     <div className="px-6 py-7 xl:px-9">
@@ -132,23 +131,8 @@ function SkuDetail({ card, canEdit }: { card: SkuCard; canEdit: boolean }) {
                 })}
               </tbody>
             </table>
-          ) : <p className={cn("py-2 text-[13px]", SUB)}>No party list prices this SKU, so every customer pays their channel price.</p>}
+          ) : <p className={cn("py-2 text-[13px]", SUB)}>No party list prices this SKU, so every customer pays the Distributor price (Retailer price for retailers).</p>}
 
-          {others.length ? (
-            <>
-              <DetailHeading>Other channels</DetailHeading>
-              <table className={T.table}>
-                <tbody>
-                  {others.map((c) => (
-                    <tr key={c.uid}>
-                      <td className={T.td}>{c.name}</td>
-                      <td className={cn(T.td, "tabular-nums text-right")}><span className="font-medium">{money2(c.price)}</span> <Margin pct={marginPct(c.price, p.mrp)} className="ml-2" /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          ) : null}
 
           <DetailHeading>History</DetailHeading>
           {card.history.length ? (
