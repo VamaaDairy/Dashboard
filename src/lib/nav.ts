@@ -403,8 +403,14 @@ const WORKING: NavSection[] = [
     // display audits, field activity, promoters) held no data and are left out.
     id: "salesforce", label: "Salesforce", icon: MapPinned,
     groups: [
-      { label: "Sales team", items: [{ href: "/employees/salesforce", key: "employees", label: "Sales officers", icon: Users }] },
-      { label: "Their customers", items: items(customerMaster, { href: "/orders/beat", key: "fp.beat", label: "Beats", icon: Route }) },
+      {
+        label: "Sales team",
+        items: [
+          { href: "/salesforce", key: "salesforce", label: "Sales team", icon: Network, exact: true },
+          { href: "/salesforce/targets", key: "salesforce.targets", label: "Targets", icon: Target },
+          { href: "/orders/beat", key: "fp.beat", label: "Beats", icon: Route },
+        ],
+      },
     ],
   },
   {

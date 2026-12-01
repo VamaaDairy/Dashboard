@@ -78,6 +78,9 @@ export interface TradeOrderRow {
   gstin: string | null;
   supplier: string | null;
   bookedBy: string | null;
+  /** the buyer's assigned sales officer (Customer Master), who the order counts for */
+  salesOfficer: string | null;
+  salesOfficerUid: string | null;
   /** app orders only: the day it is for (db/098) */
   deliveryDate: string | null;
   /** the super stockist / distributor this buyer is managed by for this order; null = Vamaa Dairy Private Limited */
@@ -91,14 +94,27 @@ export interface TradeOrderRow {
 const TRADE_ROW = `b.uid, b.order_id as "orderId", b.booking_time as "placedAt", b.status, b.rejection_reason as reason,
   b.total_item as items, b.total_quantity as qty, b.total_cost as total, b.app_kind as "appKind", b.app_notes as notes,
   f.name as buyer, f.firm_code as "buyerCode", f.city, f.state_state as state, coalesce(f.phone, dl.phone) as phone, f.gstin,
-  sup.name as supplier, ${person("so")} as "bookedBy",
+  sup.name as supplier, ${person("so")} as "bookedBy", ${person("sc")} as "salesOfficer", sc.uid as "salesOfficerUid",
   case when b.app_kind is not null then ${DELIVERY}::text end as "deliveryDate",
   ${MANAGER} as "managedBy", ${MANAGER_TYPE} as "managedByType", coalesce(rop.name, bt.beat_name) as route`;
 
+/** Who put the order in: a sales officer (Salesforce app), the party in its own app, or the office (portal). */
+export type PlacedBy = "officer" | "party" | "office";
+const PLACED_BY: Record<PlacedBy, string> = {
+  officer: `b.app_kind = 'salesman'`,
+  party: `b.app_kind in ('distributor', 'retailer')`,
+  office: `b.app_kind is null`,
+};
+
 /** [opts.by]: whether [opts.date] is the delivery date (default) or the date the order was placed. */
-export async function listTradeOrders(kind: TradeKind, opts: { status?: string; q?: string; date?: string; by?: "delivery" | "order" } = {}): Promise<TradeOrderRow[]> {
+export async function listTradeOrders(kind: TradeKind, opts: { status?: string; q?: string; date?: string; by?: "delivery" | "order"; placedBy?: PlacedBy; officer?: string } = {}): Promise<TradeOrderRow[]> {
   const params: unknown[] = [];
   const where = [tradeWhere(kind)];
+  if (opts.placedBy && PLACED_BY[opts.placedBy]) where.push(PLACED_BY[opts.placedBy]);
+  if (opts.officer && /^[0-9a-f-]{36}$/i.test(opts.officer)) {
+    params.push(opts.officer);
+    where.push(`(f.sales_contact_uid = $${params.length} or (b.app_kind = 'salesman' and b.staff_uid = $${params.length}))`);
+  }
   if (opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date)) {
     params.push(opts.date);
     where.push(opts.by === "order"
