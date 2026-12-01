@@ -59,7 +59,6 @@ export const FIRM_PAGE = 500;
 const FIRM_FROM = `fp_firm f
        join fp_channel ch on ch.uid = f.channel_uid and upper(ch.channel_code) = $1
        left join fp_firm p on p.uid = f.parent_firm_uid
-       left join fp_channel pch on pch.uid = p.channel_uid
        left join fp_beat b on b.uid = f.beat_uid
        left join fp_staff so on so.uid = f.sales_contact_uid`;
 const OFFICER = `nullif(trim(so.first_name || ' ' || coalesce(so.last_name, '')), '')`;
@@ -198,6 +197,7 @@ export async function firmProfile(uid: string): Promise<FirmProfile | null> {
        from fp_firm f
        left join fp_channel ch on ch.uid = f.channel_uid
        left join fp_firm p on p.uid = f.parent_firm_uid
+       left join fp_channel pch on pch.uid = p.channel_uid
        left join fp_beat b on b.uid = f.beat_uid
        left join fp_staff so on so.uid = f.sales_contact_uid
       where f.uid = $1`,
