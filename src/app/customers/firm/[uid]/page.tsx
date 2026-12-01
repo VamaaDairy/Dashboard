@@ -1,3 +1,4 @@
+import { LocationMap } from "@/components/profile/LocationMap";
 import { PhotoStrip } from "@/components/photos/PhotoStrip";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -260,6 +261,14 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   );
 
   const side = (
+    <>
+    {f.lat && f.lng ? (
+      <section>
+        <h2 className="mb-3 text-[12px] font-medium tracking-wide text-tertiary-foreground uppercase">Location</h2>
+        <div className="overflow-hidden rounded-lg border border-border"><LocationMap lat={Number(f.lat)} lng={Number(f.lng)} label={f.name} /></div>
+        {map ? <a href={map} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[13px] underline-offset-4 hover:underline">Open in Google Maps ↗</a> : null}
+      </section>
+    ) : null}
     <Details groups={[
       { title: "Contact", rows: [
         ["Contact person", f.contactPerson],
@@ -267,7 +276,6 @@ export default async function FirmProfilePage({ params, searchParams }: { params
         ["Landline", f.landline],
         ["Email", f.email ? <a href={`mailto:${f.email}`} className="hover:underline">{f.email}</a> : null],
         ["Address", [f.address, f.area, f.city, f.district, f.state, f.pincode].filter(Boolean).join(", ")],
-        ["Location", map ? <a href={map} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">Open in Google Maps ↗</a> : null],
       ] },
       { title: "Sales", rows: [
         ["Served by", f.servedBy ? <A href={`/customers/firm/${f.servedBy.uid}`}>{f.servedBy.name}</A> : null],
@@ -288,6 +296,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
         ["Customer since", day(f.createdAt)],
       ] },
     ]} />
+    </>
   );
 
   return (
