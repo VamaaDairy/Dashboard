@@ -1,4 +1,5 @@
 import { LocationMap } from "@/components/profile/LocationMap";
+import { ProductThumb } from "@/components/products/Product";
 import { PhotoStrip } from "@/components/photos/PhotoStrip";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -234,7 +235,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
             <Table head={["Product", "SKU", "MRP", "Their price", "Below MRP", "From"]} right={[2, 3, 4]}>
               {more.prices.map((p) => (
                 <tr key={p.sku}>
-                  <td className={td}>{p.name}{p.size ? <span className="text-foreground/60"> · {p.size}</span> : null}</td>
+                  <td className={td}><span className="flex items-center gap-2.5"><ProductThumb image={p.image} size={36} /><span>{p.name}{p.size ? <span className="text-foreground/60"> · {p.size}</span> : null}</span></span></td>
                   <td className={`${td} font-mono text-[12px] text-foreground/70`}>{p.sku}</td>
                   <td className={tdNum}>{p.mrp ? rs(p.mrp) : ""}</td>
                   <td className={`${tdNum} font-medium`}>{p.price !== null ? `₹${p.price.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : ""}</td>
