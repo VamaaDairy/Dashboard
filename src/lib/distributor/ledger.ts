@@ -1,6 +1,7 @@
 import "server-only";
 import { one, query } from "@/lib/db";
 import { fetchLedgerVouchers, getTree } from "@/lib/outstandings/tally";
+import { partyVouchers, type TallyVoucher } from "@/lib/tally/vouchers";
 
 /**
  * A distributor's account as Tally keeps it, for the Gaia Distributors app: what it owes now, and every bill,
@@ -24,6 +25,8 @@ export interface LedgerEntry {
   credit: number;
   /** what is owed after this entry (positive: owed to Gaia) */
   balance: number;
+  /** the voucher itself as Tally holds it (number, items, tax and other ledger lines, bills set against) */
+  voucher?: TallyVoucher;
 }
 
 export interface DistLedger {
@@ -68,7 +71,12 @@ async function readFromTally(ledger: string, months: number): Promise<Omit<DistL
   const now = new Date();
   const from = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
   const to = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const [tree, vouchers] = await inTurn(async () => [await getTree(), await fetchLedgerVouchers(ledger, from, to)] as const);
+  const [tree, vouchers, full] = await inTurn(async () => [
+    await getTree(),
+    await fetchLedgerVouchers(ledger, from, to),
+    // the vouchers themselves; the ledger still shows without them if this read fails
+    await partyVouchers(ledger, from, to).catch((e) => { console.error("ledger vouchers", ledger, e instanceof Error ? e.message : e); return [] as TallyVoucher[]; }),
+  ] as const);
   const l = tree.ledgers.find((x) => x.name === ledger);
   if (!l) throw new Error(`No ledger called "${ledger}" under Sundry Debtors in Tally.`);
   const closing = r2(l.balance);
@@ -81,7 +89,14 @@ async function readFromTally(ledger: string, months: number): Promise<Omit<DistL
   // the period ends today, so the opening is today's balance less what the period added
   const opening = r2(closing - (debit - credit));
   let bal = opening;
-  const entries = moves.map((m) => ({ ...m, balance: (bal = r2(bal + m.debit - m.credit)) }));
+  // each line's voucher: same date and the same amount on the party's side, taken in Tally's order
+  const pool = [...full];
+  const voucherOf = (m: (typeof moves)[number]) => {
+    const amount = m.debit ? m.debit : -m.credit;
+    const i = pool.findIndex((v) => v.date === m.date && Math.abs(v.partyAmount - amount) < 0.01);
+    return i < 0 ? undefined : pool.splice(i, 1)[0];
+  };
+  const entries = moves.map((m) => ({ ...m, balance: (bal = r2(bal + m.debit - m.credit)), voucher: voucherOf(m) }));
   return { ledger, months, from: ymd(from), to: ymd(to), opening, closing, totals: { debit, credit }, entries };
 }
 

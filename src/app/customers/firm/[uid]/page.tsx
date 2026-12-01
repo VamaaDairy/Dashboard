@@ -11,6 +11,7 @@ import { userFromToken } from "@/lib/access-server";
 import { CUSTOMER_KINDS, firmOrders, firmProfile, servedFirms } from "@/lib/customers";
 import { firmExtras, firmMore, type FirmExtras, type TimelineItem } from "@/lib/profiles";
 import { LEDGER_MONTHS, distLedger, type DistLedger } from "@/lib/distributor/ledger";
+import type { TallyVoucher } from "@/lib/tally/vouchers";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ type Tab = (typeof TABS)[number];
  * header and key numbers, then activity in tabs (overview, orders and money, network, accounts and records,
  * history) beside a column with their contact, business and sales details.
  */
-export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string }> }) {
+export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string; v?: string }> }) {
   const { uid } = await params;
   const sp = await searchParams;
   const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
@@ -91,7 +92,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
         </>
       ) : null}
 
-      {tab === "ledger" ? <TallyLedger name={f.tallyName} ledger={ledger} months={months} base={`${base}?tab=ledger`} /> : null}
+      {tab === "ledger" ? <TallyLedger name={f.tallyName} ledger={ledger} months={months} base={`${base}?tab=ledger`} open={Number(sp.v) || null} /> : null}
 
       {tab === "sales" ? (
         <>
@@ -326,7 +327,8 @@ function Products({ rows }: { rows: FirmExtras["products"] }) {
   );
 }
 
-const LEDGER_KIND: Record<string, string> = { sales: "Bill", receipt: "Payment", "credit note": "Credit note", "c/note": "Credit note", "debit note": "Debit note", "d/note": "Debit note", journal: "Adjustment" };
+const LEDGER_KIND: Record<string, string> = { sales: "Bill", sale: "Bill", rcpt: "Payment", jrnl: "Adjustment", receipt: "Payment", "credit note": "Credit note", "c/note": "Credit note", "debit note": "Debit note", "d/note": "Debit note", journal: "Adjustment" };
+const count = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "entry" : "entries"}`;
 const owedText = (v: number) => (v < -0.005 ? `${rs(-v)} advance` : rs(v));
 const readTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -335,7 +337,7 @@ const readTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZo
  * and adjustment with the balance after it, newest first. Read from Tally (nothing written); the last copy shows when
  * Tally can't be reached.
  */
-function TallyLedger({ name, ledger, months, base }: { name: string | null; ledger: DistLedger | null; months: number; base: string }) {
+function TallyLedger({ name, ledger, months, base, open }: { name: string | null; ledger: DistLedger | null; months: number; base: string; open: number | null }) {
   if (!name) return <Card title="Ledger (Tally)"><Empty>No Tally name is set for this customer, so its Tally ledger can&apos;t be read. Add it with Edit (Tally name).</Empty></Card>;
   const periods = (
     <div className="flex gap-4 text-[13px]">
@@ -354,27 +356,95 @@ function TallyLedger({ name, ledger, months, base }: { name: string | null; ledg
       <Stats items={[
         { label: ledger.closing < -0.005 ? "Paid in advance" : "Outstanding", value: rs(Math.abs(ledger.closing)), note: ledger.stale ? `Tally off · as on ${readTime(ledger.readAt)}` : `Tally · ${readTime(ledger.readAt)}` },
         { label: "Opening", value: owedText(ledger.opening), note: day(ledger.from) ?? undefined },
-        { label: "Billed", value: rs(ledger.totals.debit), note: `${ledger.entries.filter((e) => e.debit > 0).length} entries` },
-        { label: "Paid & credited", value: rs(ledger.totals.credit), note: `${ledger.entries.filter((e) => e.credit > 0).length} entries` },
+        { label: "Billed", value: rs(ledger.totals.debit), note: count(ledger.entries.filter((e) => e.debit > 0).length) },
+        { label: "Paid & credited", value: rs(ledger.totals.credit), note: count(ledger.entries.filter((e) => e.credit > 0).length) },
         { label: "Closing", value: owedText(ledger.closing), note: day(ledger.to) ?? undefined },
       ]} />
       <Card title="Ledger (Tally)" note={name} action={periods}>
         {rows.length ? (
-          <Table head={["Date", "Entry", "Particulars", "Debit", "Credit", "Balance"]} right={[3, 4, 5]}>
-            {rows.map((e, i) => (
-              <tr key={i}>
-                <td className={`${td} whitespace-nowrap`}>{day(e.date)}</td>
-                <td className={td}>{LEDGER_KIND[e.type.toLowerCase()] ?? e.type}</td>
-                <td className={`${td} text-foreground/70`}>{e.particulars || ""}</td>
-                <td className={tdNum}>{e.debit ? rs(e.debit) : ""}</td>
-                <td className={tdNum}>{e.credit ? rs(e.credit) : ""}</td>
-                <td className={`${tdNum} text-foreground/70`}>{owedText(e.balance)}</td>
-              </tr>
-            ))}
+          <Table head={["Date", "Entry", "Voucher no.", "Particulars", "Debit", "Credit", "Balance"]} right={[4, 5, 6]}>
+            {rows.map((e, i) => {
+              const v = e.voucher;
+              const isOpen = !!v && v.id === open;
+              const kind = LEDGER_KIND[(v?.type ?? e.type).toLowerCase()] ?? v?.type ?? e.type;
+              // a row opens to its voucher (and closes again); the link keeps the period
+              const href = `${base}&months=${months}${isOpen || !v ? "" : `&v=${v.id}`}`;
+              return [
+                <tr key={i} className={cn(isOpen && "bg-muted/40")}>
+                  <td className={`${td} whitespace-nowrap`}>{day(e.date)}</td>
+                  <td className={td}>{v ? <Link href={href} scroll={false} className="underline-offset-4 hover:underline">{kind}</Link> : kind}</td>
+                  <td className={`${td} whitespace-nowrap font-mono text-[12px]`}>{v ? <Link href={href} scroll={false} className="hover:underline">{v.number}</Link> : null}</td>
+                  <td className={`${td} text-foreground/70`}>{e.particulars || ""}</td>
+                  <td className={tdNum}>{e.debit ? rs(e.debit) : ""}</td>
+                  <td className={tdNum}>{e.credit ? rs(e.credit) : ""}</td>
+                  <td className={`${tdNum} text-foreground/70`}>{owedText(e.balance)}</td>
+                </tr>,
+                isOpen ? <tr key={`${i}v`} className="bg-muted/40"><td colSpan={7} className="px-4 pt-1 pb-5"><Voucher v={v!} kind={kind} close={href} /></td></tr> : null,
+              ];
+            })}
           </Table>
         ) : <Empty>Nothing in this period.</Empty>}
       </Card>
     </>
+  );
+}
+
+const money = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** One voucher as Tally holds it: its items, every ledger line (sales, taxes, round off, bank), the bills it settles. */
+function Voucher({ v, kind, close }: { v: TallyVoucher; kind: string; close: string }) {
+  const label = "text-[12px] text-tertiary-foreground";
+  const cell = "py-1.5 pr-4 align-top last:pr-0";
+  const num = "py-1.5 pr-4 text-right tabular-nums whitespace-nowrap last:pr-0";
+  return (
+    <div className="space-y-4 text-[13px]">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <span className="font-semibold text-foreground">{kind} {v.number}</span>
+          <span className="text-tertiary-foreground">{v.type} · {day(v.date)}{v.reference ? ` · Ref ${v.reference}` : ""}</span>
+        </div>
+        <Link href={close} scroll={false} className="text-[12px] text-tertiary-foreground hover:text-foreground">Close</Link>
+      </div>
+      {v.items.length ? (
+        <table className="w-full">
+          <thead><tr className={label}><th className={`${cell} text-left font-normal`}>Item</th><th className={`${cell} text-left font-normal`}>Batch</th><th className={`${num} font-normal`}>Quantity</th><th className={`${num} font-normal`}>Rate</th><th className={`${num} font-normal`}>Amount</th></tr></thead>
+          <tbody>
+            {v.items.map((it, j) => (
+              <tr key={j} className="border-t border-border">
+                <td className={cell}>{it.name}</td>
+                <td className={`${cell} font-mono text-[12px] text-foreground/70`}>{it.batch}</td>
+                <td className={num}>{it.qty}</td>
+                <td className={num}>{it.rate}{it.discount ? ` · ${it.discount}% off` : ""}</td>
+                <td className={num}>{money(it.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {v.lines.length ? (
+        <table className="w-full">
+          <tbody>
+            {v.lines.map((l, j) => (
+              <tr key={j} className="border-t border-border">
+                <td className={cell}>{l.ledger}</td>
+                <td className={num}>{money(Math.abs(l.amount))}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-foreground/30 font-semibold">
+              <td className={cell}>Total</td>
+              <td className={num}>{money(Math.abs(v.partyAmount))}</td>
+            </tr>
+          </tbody>
+        </table>
+      ) : null}
+      {v.bills.length ? (
+        <div className="text-foreground/80">
+          <span className={label}>Bill-wise </span>
+          {v.bills.map((b, j) => <span key={j}>{j ? " · " : ""}{b.type === "Agst Ref" ? "against" : b.type.toLowerCase()} <span className="font-mono text-[12px]">{b.name}</span> {money(b.amount)}</span>)}
+        </div>
+      ) : null}
+      {v.narration ? <p className="text-foreground/70"><span className={label}>Narration </span>{v.narration}</p> : null}
+    </div>
   );
 }
 

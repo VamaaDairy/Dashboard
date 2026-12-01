@@ -20,7 +20,7 @@ export const DEBTORS_ROOT = "Sundry Debtors";
 
 export class TallyError extends Error {}
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function decode(raw: string): string {
   return raw
@@ -34,7 +34,7 @@ export const tag = (chunk: string, name: string) => {
   const m = new RegExp(`<${name}(?:\\s[^>]*)?>([^<]*)</${name}>`).exec(chunk);
   return m ? decode(m[1]) : "";
 };
-const num = (s: string) => {
+export const num = (s: string) => {
   const n = parseFloat(s.replace(/,/g, ""));
   return Number.isFinite(n) ? n : 0;
 };
@@ -209,13 +209,18 @@ async function vouchersForMonth(ledger: string, from: Date, to: Date): Promise<L
 /** A party's ledger lines for an inclusive date range (calendar dates; time of day is ignored). */
 export async function fetchLedgerVouchers(ledger: string, from: Date, to: Date): Promise<LedgerVoucher[]> {
   const all: LedgerVoucher[] = [];
-  // one at a time: Tally's gateway serves a single request at once
-  for (const r of monthRanges(from, to)) all.push(...(await vouchersForMonth(ledger, r.from, r.to)));
-  return all.filter((v) => {
-    const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2})$/.exec(v.date.trim());   // the report prints a 2-digit year
-    const mi = m ? MONTHS.indexOf(m[2]) : -1;
-    if (!m || mi < 0) return true;   // unrecognised: keep rather than silently drop real data
-    const d = new Date(2000 + Number(m[3]), mi, Number(m[1]));
-    return d >= from && d <= to;
-  });
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  // one at a time: Tally's gateway serves a single request at once. Each month keeps only its own dates: a request
+  // ending early in a month (the 1st) also brings back the month before, which the previous request already has.
+  for (const r of monthRanges(from, to)) {
+    const lo = day(r.from), hi = day(r.to);
+    all.push(...(await vouchersForMonth(ledger, r.from, r.to)).filter((v) => {
+      const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2})$/.exec(v.date.trim());   // the report prints a 2-digit year
+      const mi = m ? MONTHS.indexOf(m[2]) : -1;
+      if (!m || mi < 0) return true;   // unrecognised: keep rather than silently drop real data
+      const d = new Date(2000 + Number(m[3]), mi, Number(m[1]));
+      return d >= lo && d <= hi;
+    }));
+  }
+  return all;
 }
