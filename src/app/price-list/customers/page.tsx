@@ -12,7 +12,7 @@ import { CustomerListSelect } from "../editors";
 export const dynamic = "force-dynamic";
 
 const initials = (name: string) => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-const FROM = { list: "Price list", channel: "Channel price", product: "Base DP" } as const;
+const FROM = { list: "Price list", retailer: "Retailer price", distributor: "Distributor price", product: "Base DP (no price set)" } as const;
 
 /**
  * Customers: every trade customer on the left; the one picked on the right with exactly what the Gaia app charges
@@ -43,7 +43,7 @@ export default async function CustomerPricesPage({ searchParams }: { searchParam
       <Summary items={[
         { value: customers.length.toLocaleString("en-IN"), label: customers.length >= 1000 ? "customers (first 1,000)" : "trade customers" },
         { value: onList.toLocaleString("en-IN"), label: "on a party price list" },
-        { value: (customers.length - onList).toLocaleString("en-IN"), label: "on channel prices" },
+        { value: (customers.length - onList).toLocaleString("en-IN"), label: "on standard prices" },
       ]} />
       <Split
         list={
@@ -83,7 +83,7 @@ function Sheet({ sheet, lists, canEdit }: { sheet: CustomerSheet; lists: Awaited
         </div>
         <div>
           <div className="mb-1 text-[12px] font-medium text-foreground/75">Price list</div>
-          {canEdit ? <CustomerListSelect firmUid={c.uid} current={c.listUid} lists={lists} /> : <div className="text-[14px] font-medium text-foreground">{c.list ?? "None, pays channel prices"}</div>}
+          {canEdit ? <CustomerListSelect firmUid={c.uid} current={c.listUid} lists={lists} /> : <div className="text-[14px] font-medium text-foreground">{c.list ?? "None, pays standard prices"}</div>}
         </div>
       </div>
 
@@ -101,13 +101,13 @@ function Sheet({ sheet, lists, canEdit }: { sheet: CustomerSheet; lists: Awaited
         ))}
       </div>
 
-      <DetailHeading note="Their list first, then their channel price, then the product's base DP">What they pay</DetailHeading>
+      <DetailHeading note="Their list first, then the Distributor price (Retailer price for retailers), then the product's base DP only where no price is set">What they pay</DetailHeading>
       <table className={cn(T.table, "tabular-nums")}>
         <thead>
           <tr>
             <th className={T.th}>SKU</th>
             <th className={cn(T.th, "text-right")}>MRP</th>
-            <th className={cn(T.th, "text-right")}>Channel</th>
+            <th className={cn(T.th, "text-right")}>Standard</th>
             <th className={cn(T.th, "text-right")}>They pay</th>
             <th className={T.th}>From</th>
             <th className={cn(T.th, "text-right")}>Margin</th>
@@ -134,7 +134,7 @@ function Sheet({ sheet, lists, canEdit }: { sheet: CustomerSheet; lists: Awaited
                 <td className={cn(T.td, "text-right", SUB)}>{money2(r.channelPrice)}</td>
                 <td className={cn(T.td, "whitespace-nowrap text-right")}>
                   {r.pays ? <span className="font-semibold text-foreground">{money2(r.pays.price)}</span> : <span className={SUB}>Hidden, no price</span>}
-                  {diff ? <div className={cn("whitespace-nowrap text-[12px]", SUB)} title="Compared with their channel price">{diff > 0 ? "+" : "−"}{money2(Math.abs(diff))}</div> : null}
+                  {diff ? <div className={cn("whitespace-nowrap text-[12px]", SUB)} title="Compared with their standard price">{diff > 0 ? "+" : "−"}{money2(Math.abs(diff))}</div> : null}
                 </td>
                 <td className={cn(T.td, "max-w-40 truncate whitespace-nowrap text-foreground")}>
                   {r.pays ? (

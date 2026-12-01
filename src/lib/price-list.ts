@@ -60,11 +60,15 @@ export interface ChannelCol {
   code: string;
 }
 
-/** The customer channels (Distributor, Retailer, Super Stockist, MFS, Institution ...), the company itself left out. */
+/**
+ * The two standard prices the Prices page sets: Distributor (DB) and Retailer (RT). The old channels (Super
+ * Stockist, PT, MFS, Institution) have no prices of their own any more - their customers pay the Distributor price
+ * unless they have a party list.
+ */
 export const channels = () =>
   query<ChannelCol>(
-    `select uid, channel as name, upper(channel_code) as code from fp_channel
-     where level > 1 order by level, channel`,
+    `select uid, case upper(channel_code) when 'DB' then 'Distributor' else 'Retailer' end as name, upper(channel_code) as code
+     from fp_channel where upper(channel_code) in ('DB', 'RT') order by level, channel`,
   );
 
 /** product uid -> channel uid -> that channel's all-states rate. */

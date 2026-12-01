@@ -11,7 +11,7 @@
  */
 import {
   Archive, BadgePercent, BarChart3, Beaker, Bike, Boxes, CalendarDays, ClipboardCheck, Contact, Cylinder, Database, Droplets, Factory,
-  Briefcase, FileClock, Fuel, HardHat, Home, IndianRupee, MapPinned, MessageCircle, Network, Package, PackageCheck, PackageSearch,
+  Briefcase, FileClock, Fuel, HardHat, Home, MapPinned, MessageCircle, Network, Package, PackageCheck, PackageSearch,
   ReceiptText, Route, Scale, Settings2, ShoppingBag, Smartphone, Star, Store, Tags, Target, Truck, UserPlus, Users, Wallet, Warehouse, Waypoints, Zap,
 } from "lucide-react";
 import ordersSidebar from "@/lib/orders/sidebar.json";
@@ -115,7 +115,6 @@ const employeeMaster: NavItem = {
 const salesMasters = orders("Masters", Database, ["designationMaster", "channelMaster", "categoryMaster", "taxMaster", "stateMaster", "cityMaster", "divisionMaster", ["communicationCredit", "CRM credits"]]);
 // Pricing
 const priceList: NavItem = { href: "/price-list", key: "pricelist", label: "Prices", icon: Tags };
-const marginsSlabs = orders("Margins & slabs", IndianRupee, ["fpchannelrates", "priceSlabs"]);
 // Accounts
 const outstandings: NavItem = {
   href: "/outstandings", key: "outstandings", label: "Outstandings", icon: Scale,
@@ -420,7 +419,6 @@ const WORKING: NavSection[] = [
     groups: [
       { label: "Prices", items: [priceList] },
       { label: "Names", items: [{ href: "/product-names", key: "productnames", label: "Product names check", icon: ClipboardCheck }] },
-      { label: "Distributor & retail", items: items(marginsSlabs) },
       {
         label: "Milk purchase",
         items: [{ href: "/procurement/rate-chart", key: "procurement.rates", label: "Milk rate chart", icon: Droplets }],
@@ -520,7 +518,7 @@ const WORKING: NavSection[] = [
       { label: "Accounts", items: [dash.creditNotes, dash.cn] },
       { label: "Distributor & retail orders", items: items(distAppOrders, salesStock) },
       { label: "Distributor & retail masters", items: items(customerMaster, customerSetup, salesMasters) },
-      { label: "Distributor & retail prices", items: items(priceList, marginsSlabs) },
+      { label: "Distributor & retail prices", items: [priceList] },
     ],
   },
   {

@@ -209,26 +209,30 @@ export async function catalogFor(login: DistLogin, firmUid: string | undefined):
 export interface FirmPrice {
   sku: string;
   price: number;
-  /** Where the price came from: the customer's own price list, its channel's rate, or the product's own DP. */
-  source: "list" | "channel" | "product";
+  /**
+   * Where the price came from: the customer's own party price list, the Prices page's Retailer or Distributor
+   * price, or (only while the Prices page has no price for it) the product's base DP.
+   */
+  source: "list" | "retailer" | "distributor" | "product";
   list: string | null;
 }
 
 /**
  * What a customer pays for each product - the one place this is worked out, used by the app's menu, its
- * orders and the dashboard's price check. In order: the customer's own price list, else its channel's rate
- * (one set for the customer's state wins over the all-states one), else the product's channel price
- * (retailers only), else its DP.
+ * orders and the dashboard's price check. In order: the customer's own party price list, else the Prices page's
+ * standard price - the Retailer price for retailers, the Distributor price for everyone else (old channels such as
+ * PT, MFS, Institution and Super Stockist included); one set for the customer's state wins over the all-states one -
+ * else, only while the Prices page has no price for the product, its base DP.
  */
 export async function firmPrices(firmUid: string, skus?: string[]): Promise<FirmPrice[]> {
-  const rows = await query<{ sku: string; pl: number | null; list: string | null; cr: number | null; cp: number | null; dp: number | null; retail: boolean }>(
-    `select p.sku_code as sku, pl.dp as pl, pl.name as list, cr.dealer_price as cr, p.channel_price as cp, p.dp, f.retail
+  const rows = await query<{ sku: string; pl: number | null; list: string | null; std: number | null; dp: number | null; retail: boolean }>(
+    `select p.sku_code as sku, pl.dp as pl, pl.name as list, st.dealer_price as std, p.dp, f.retail
      from fp_product p
      cross join (
-       select x.channel_uid, upper(coalesce(x.state_state, '')) as state, coalesce(upper(c.channel_code) = 'RT', false) as retail
+       select upper(coalesce(x.state_state, '')) as state, coalesce(upper(c.channel_code) = 'RT', false) as retail
        from fp_firm x left join fp_channel c on c.uid = x.channel_uid where x.uid = $1
      ) f
-     -- the customer's own price list (Price list page), if it prices this product
+     -- the customer's own price list (Prices > Party lists), if it prices this product
      left join lateral (
        select sr.dp, sl.name from fp_slab_firm_mapping m
        join fp_slab sl on sl.uid = m.slab_uid and coalesce(sl.active, 1) = 1
@@ -237,20 +241,20 @@ export async function firmPrices(firmUid: string, skus?: string[]): Promise<Firm
        where m.firm_uid = $1 and sr.dp > 0
        order by sr.from_date desc nulls last, sr.updated_at desc limit 1
      ) pl on true
+     -- the Prices page's Retailer (RT) or Distributor (DB) price
      left join lateral (
-       select r.dealer_price from fp_channel_rate r
-       where r.product_uid = p.uid and r.channel_uid = f.channel_uid and r.dealer_price > 0
+       select r.dealer_price from fp_channel_rate r join fp_channel c on c.uid = r.channel_uid
+       where r.product_uid = p.uid and upper(c.channel_code) = case when f.retail then 'RT' else 'DB' end and r.dealer_price > 0
          and (r.state_state is null or upper(r.state_state) = f.state)
        order by (r.state_state is not null) desc, r.updated_at desc limit 1
-     ) cr on true
+     ) st on true
      where p.active = 1 and ($2::text[] is null or p.sku_code = any($2))`,
     [firmUid, skus ?? null],
   );
   const out: FirmPrice[] = [];
   for (const r of rows) {
     if (r.pl && r.pl > 0) out.push({ sku: r.sku, price: Number(r.pl), source: "list", list: r.list });
-    else if (r.cr && r.cr > 0) out.push({ sku: r.sku, price: Number(r.cr), source: "channel", list: null });
-    else if (r.retail && r.cp && r.cp > 0) out.push({ sku: r.sku, price: Number(r.cp), source: "channel", list: null });
+    else if (r.std && r.std > 0) out.push({ sku: r.sku, price: Number(r.std), source: r.retail ? "retailer" : "distributor", list: null });
     else if (r.dp && r.dp > 0) out.push({ sku: r.sku, price: Number(r.dp), source: "product", list: null });
   }
   return out;

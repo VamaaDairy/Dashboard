@@ -1,4 +1,5 @@
 import "server-only";
+import type { FirmPrice } from "@/lib/distributor";
 import { one, query } from "@/lib/db";
 import { loadAccessUser } from "@/lib/access-server";
 import { RESOURCES, type Level } from "@/lib/access";
@@ -328,7 +329,9 @@ export async function firmExtras(uid: string, f: { name: string; phone: string |
 export interface TimelineItem { at: Date; kind: string; text: string; actor: string | null; href: string | null }
 
 export interface FirmMore {
-  prices: Array<{ sku: string; name: string; mrp: number | null; price: number; source: "list" | "channel" | "product"; list: string | null }>;
+  /** Their app's product list (Distributor or Retail app), in the app's order and names, with what the app charges them. */
+  app: "distributor" | "retail";
+  prices: Array<{ sku: string; name: string; size: string | null; mrp: number | null; price: number | null; source: FirmPrice["source"] | null; list: string | null }>;
   pattern: {
     avgGapDays: number | null; perMonth: number | null; topWeekday: string | null; daysSinceLast: number | null;
     statuses: Array<{ label: string; n: number }>; via: Array<{ label: string; n: number }>;
@@ -340,8 +343,12 @@ const VIA = `case bo.app_kind when 'distributor' then 'Distributor app' when 're
 
 export async function firmMore(uid: string, name: string): Promise<FirmMore> {
   const { firmPrices } = await import("@/lib/distributor");
-  const [prices, gap, statuses, via, timeline] = await Promise.all([
+  const { appCatalog } = await import("@/lib/products/app-products");
+  const retail = (await one<{ rt: boolean }>(`select coalesce(upper(c.channel_code) = 'RT', false) as rt from fp_firm x left join fp_channel c on c.uid = x.channel_uid where x.uid = $1`, [uid]))?.rt ?? false;
+  const app = retail ? "retail" : "distributor";
+  const [prices, listed, gap, statuses, via, timeline] = await Promise.all([
     firmPrices(uid).catch(() => []),
+    appCatalog(app).catch(() => []),
     one<{ avg: number | null; months: number | null; weekday: string | null; since: number | null }>(
       `with o as (select booking_time as t from fp_booking_order where from_firm_uid = $1)
        select (select avg(extract(epoch from d) / 86400)::float from (select t - lag(t) over (order by t) as d from o) g where d is not null) as avg,
@@ -379,15 +386,13 @@ export async function firmMore(uid: string, name: string): Promise<FirmMore> {
       [uid, `${name} (%`, name],
     ),
   ]);
-  const skus = prices.map((p) => p.sku);
-  const products = skus.length
-    ? await query<{ sku: string; name: string; mrp: number | null }>(`select sku_code as sku, sku_name as name, mrp::float as mrp from fp_product where sku_code = any($1::text[])`, [skus])
-    : [];
-  const bySku = new Map(products.map((p) => [p.sku, p]));
+  const bySku = new Map(prices.map((p) => [p.sku, p]));
   return {
-    prices: prices
-      .map((p) => ({ ...p, name: bySku.get(p.sku)?.name ?? p.sku, mrp: bySku.get(p.sku)?.mrp ?? null }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    app,
+    prices: listed.map((p) => {
+      const pay = bySku.get(p.sku);
+      return { sku: p.sku, name: p.name, size: p.size ?? null, mrp: p.mrp || null, price: pay?.price ?? null, source: pay?.source ?? null, list: pay?.list ?? null };
+    }),
     pattern: {
       avgGapDays: gap?.avg ?? null, perMonth: gap?.months ?? null, topWeekday: gap?.weekday ?? null, daysSinceLast: gap?.since ?? null,
       statuses, via,

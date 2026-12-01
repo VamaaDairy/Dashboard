@@ -15,7 +15,7 @@ const initials = (name: string) => name.split(/\s+/).filter((w) => /^[A-Za-z]/.t
 
 /**
  * Party price lists: special prices for chosen customers. The lists on the left; the one picked on the right with
- * a price per SKU (empty = not on the list, its customers pay their channel price) and the customers on it.
+ * a price per SKU (empty = not on the list, its customers pay the standard price) and the customers on it.
  */
 export default async function PriceListsPage({ searchParams }: { searchParams: Promise<{ list?: string }> }) {
   const sp = await searchParams;
