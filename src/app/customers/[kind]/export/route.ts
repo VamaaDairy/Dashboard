@@ -19,11 +19,17 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ kind: strin
     status: status === "active" || status === "inactive" ? status : null,
   }, null);
   const csv = plainCsv(
-    ["Code", "Name", "Type", "Class", "Status", "Contact person", "Phone", "City", "State", "Pincode", "GSTIN", "Tally name",
-     "Served by", "Serves", "Route", "Sales officer", "Price list", "Credit limit", "App login", "Orders", "Last order", "Last 90 days", "Added"],
-    rows.map((f) => [f.code, f.name, f.type, f.firmClass, f.active ? "Active" : "Inactive", f.contactPerson, f.phone, f.city, f.state, f.pincode,
-      f.gstin, f.tallyName, f.servedBy, f.serves, f.route, f.salesOfficer, f.priceList ?? "Standard", f.creditLimit, f.appLogin, f.orders,
-      f.lastOrder, Math.round(f.value90), f.created]),
+    ["Code", "Name", "Type", "Class", "Status", "Contact person", "Mobile", "Landline", "Email", "Address", "Area", "City", "District", "State", "Pincode",
+     "GSTIN", "PAN", "FSSAI", "Beat", "Delivery route", "Sales officer", "Sales officer mobile", "Served by", "Serves", "Price list", "Credit limit",
+     "Tally ledger", "Tally billing name", "Tally billing address", "Tally state", "Tally pincode", "Tally GSTIN", "Tally PAN", "Tally mobile",
+     "Tally credit limit", "Tally credit days", "Tally outstanding (they owe)",
+     "App login", "Orders", "Last order", "Last 90 days", "Added"],
+    rows.map((f) => [f.code, f.name, f.type, f.firmClass, f.active ? "Active" : "Inactive", f.contactPerson, f.phone, f.landline, f.email, f.address, f.area,
+      f.city, f.district, f.state, f.pincode, f.gstin, f.pan, f.licenceNo, f.route, f.deliveryRoute, f.salesOfficer, f.salesOfficerPhone, f.servedBy, f.serves,
+      f.priceList ?? "Standard", f.creditLimit,
+      f.tally?.ledger ?? f.tallyName, f.tally?.mailingName, f.tally?.address, f.tally?.state, f.tally?.pincode, f.tally?.gstin, f.tally?.pan,
+      f.tally?.mobile ?? f.tally?.phone, f.tally?.creditLimit, f.tally?.creditDays, f.tally?.balance,
+      f.appLogin, f.orders, f.lastOrder, Math.round(f.value90), f.created]),
   );
   return new NextResponse(csv, {
     headers: {

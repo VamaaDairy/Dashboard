@@ -27,7 +27,7 @@ const env = (b: string) => `<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><
 function answer(b: string) {
   if (b.includes("<ID>GaiaCo</ID>")) return env(`<COMPANY NAME="Vamaa Dairy Private Limited 22-23 - (from 1-Apr-23)"><ALTVCHID>${T.altVch}</ALTVCHID><ALTMSTID>${T.altMst}</ALTMSTID><BOOKSFROM>${ymd(new Date(d.getFullYear(), d.getMonth() - 4, 1))}</BOOKSFROM></COMPANY>`);
   if (b.includes("<ID>GaiaGroups</ID>")) return env(`<GROUP NAME="Sundry Debtors"><PARENT>Current Assets</PARENT><CLOSINGBALANCE>-${T.closing}</CLOSINGBALANCE></GROUP>`);
-  if (b.includes("<ID>GaiaLedgers</ID>")) return env(`<LEDGER NAME="${P}"><PARENT>Sundry Debtors</PARENT><OPENINGBALANCE>0</OPENINGBALANCE><CLOSINGBALANCE>-${T.closing}</CLOSINGBALANCE></LEDGER><LEDGER NAME="Dahi Sales"><PARENT>Sales Accounts</PARENT><CLOSINGBALANCE>1500</CLOSINGBALANCE></LEDGER>`);
+  if (b.includes("<ID>GaiaLedgers</ID>")) return env(`<LEDGER NAME="${P}"><PARENT>Sundry Debtors</PARENT><OPENINGBALANCE>0</OPENINGBALANCE><CLOSINGBALANCE>-${T.closing}</CLOSINGBALANCE><CREDITLIMIT>-50000.00</CREDITLIMIT><BILLCREDITPERIOD>15 Days</BILLCREDITPERIOD><INCOMETAXNUMBER>abcde1234f</INCOMETAXNUMBER><LEDGERMOBILE>9000000001</LEDGERMOBILE><LEDMAILINGDETAILS.LIST><ADDRESS.LIST TYPE="String"><ADDRESS>Old Shop</ADDRESS></ADDRESS.LIST><APPLICABLEFROM>20230401</APPLICABLEFROM><MAILINGNAME>Old Name</MAILINGNAME><STATE>Chhattisgarh</STATE><PINCODE>492001</PINCODE></LEDMAILINGDETAILS.LIST><LEDMAILINGDETAILS.LIST><ADDRESS.LIST TYPE="String"><ADDRESS>12, Station Road</ADDRESS><ADDRESS>Near Bus Stand</ADDRESS></ADDRESS.LIST><APPLICABLEFROM>20250401</APPLICABLEFROM><MAILINGNAME>Amit Kirana &amp; Sons</MAILINGNAME><STATE>Chhattisgarh</STATE><PINCODE>492009</PINCODE><COUNTRY>India</COUNTRY></LEDMAILINGDETAILS.LIST></LEDGER><LEDGER NAME="Dahi Sales"><PARENT>Sales Accounts</PARENT><CLOSINGBALANCE>1500</CLOSINGBALANCE></LEDGER>`);
   const from = pd(/<SVFROMDATE[^>]*>([^<]+)/.exec(b)?.[1] ?? "1-Jan-2000"), to = pd(/<SVTODATE[^>]*>([^<]+)/.exec(b)?.[1] ?? "31-Dec-2099");
   const inRange = T.vouchers.filter((v) => v.date >= from && v.date <= to);
   const since = /\$AlterId &gt; (\d+)/.exec(b);
@@ -55,6 +55,12 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "ok  " : "FAI
     let L = await distLedger(P, 3);
     check(!!L && L.entries.length === 3 && L.closing === 800 && L.opening === 0, `ledger from the copy: 3 entries, opening 0, closing 800 (${L?.entries.length}, ${L?.opening}, ${L?.closing})`);
     check(!!L?.entries.find((e) => e.voucher?.number === "VD/2")?.voucher?.items[0]?.batch, "a bill opens with its items and batch");
+    const bill = await one<{ mailing_name: string; address: string; state: string; pincode: string; pan: string; mobile: string; credit_limit: number; credit_days: string }>(
+      `select mailing_name, address, state, pincode, pan, mobile, credit_limit::float as credit_limit, credit_days from tally_ledger where parent = 'Sundry Debtors' limit 1`);
+    check(bill?.mailing_name === "Amit Kirana & Sons" && bill.address === "12, Station Road, Near Bus Stand" && bill.pincode === "492009" && bill.state === "Chhattisgarh",
+      `the ledger's billing name and address come from its latest mailing details (${bill?.mailing_name}, ${bill?.address}, ${bill?.pincode})`);
+    check(bill?.credit_limit === 50000 && bill.credit_days === "15 days" && bill.pan === "ABCDE1234F" && bill.mobile === "9000000001",
+      `credit limit, credit days, PAN and mobile from Tally (${bill?.credit_limit}, ${bill?.credit_days}, ${bill?.pan})`);
     check(L?.entries.find((e) => e.voucher?.number === "R/3")?.voucher?.bills[0]?.name === "VD/1", "a payment shows the bill it was set against");
     const all = await distLedger(P, 0);
     check(!!all && all.entries.length === 3 && !all.partial && all.opening === 0 && all.closing === 800, `all time: every voucher since the start of the books (${all?.entries.length}, partial ${all?.partial})`);

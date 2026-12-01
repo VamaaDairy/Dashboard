@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { one, pool, tx } from "@/lib/db";
 import { TALLY_COMPANY, attrName, chunks, collection, num, post, tag } from "@/lib/outstandings/tally";
 import { fetchVoucherIds, fetchVouchers, type RawVoucher } from "./vouchers";
+import { BILLING_FETCH, ledgerBilling } from "./ledger-billing";
 
 /**
  * Keeps our copy of Tally (migration 133: tally_group, tally_ledger, tally_voucher and its lines) in step with Tally,
@@ -53,12 +54,13 @@ async function companyState(): Promise<State> {
 /** Every group and ledger with its balances. Returns how many ledgers. */
 async function syncMasters(): Promise<number> {
   const gBody = await post(collection("GaiaGroups", "Group", ["Name", "Parent", "ClosingBalance"]), 120_000, 1);
-  const lBody = await post(collection("GaiaLedgers", "Ledger", ["Name", "Parent", "OpeningBalance", "ClosingBalance", "Email", "LedgerPhone", "PartyGSTIN", "LedGSTRegDetails.GSTIN"]), 300_000, 1);
+  const lBody = await post(collection("GaiaLedgers", "Ledger", ["Name", "Parent", "OpeningBalance", "ClosingBalance", "Email", "LedgerPhone", "PartyGSTIN", "LedGSTRegDetails.GSTIN", ...BILLING_FETCH]), 300_000, 1);
   const groups = chunks(gBody, "GROUP").map((c) => ({ name: attrName(c), parent: tag(c, "PARENT") || null, closing: -num(tag(c, "CLOSINGBALANCE")) })).filter((g) => g.name);
   const ledgers = chunks(lBody, "LEDGER").map((c) => ({
     name: attrName(c), parent: tag(c, "PARENT") || null,
     opening: -num(tag(c, "OPENINGBALANCE")), closing: -num(tag(c, "CLOSINGBALANCE")),
     gstin: (tag(c, "PARTYGSTIN") || tag(c, "GSTIN")).toUpperCase() || null, phone: tag(c, "LEDGERPHONE") || null, email: tag(c, "EMAIL") || null,
+    ...ledgerBilling(c),
   })).filter((l) => l.name);
   // a reply with nothing in it is Tally closing mid-run, not every ledger deleted
   if (!groups.length || !ledgers.length) throw new Error("Tally returned no groups or ledgers.");
@@ -72,11 +74,18 @@ async function syncMasters(): Promise<number> {
     );
     await c.query(`delete from tally_group where synced_at < now() - interval '1 second' and name <> all($1::text[])`, [groups.map((g) => g.name)]);
     await c.query(
-      `insert into tally_ledger (name, parent, opening, closing, gstin, phone, email, synced_at)
-       select name, parent, opening, closing, gstin, phone, email, now()
-         from jsonb_to_recordset($1::jsonb) as x(name text, parent text, opening numeric, closing numeric, gstin text, phone text, email text)
+      `insert into tally_ledger (name, parent, opening, closing, gstin, phone, email,
+                                 mailing_name, address, state, pincode, country, pan, contact, mobile, gst_type, credit_limit, credit_days, synced_at)
+       select name, parent, opening, closing, gstin, phone, email,
+              "mailingName", address, state, pincode, country, pan, contact, mobile, "gstType", "creditLimit", "creditDays", now()
+         from jsonb_to_recordset($1::jsonb) as x(name text, parent text, opening numeric, closing numeric, gstin text, phone text, email text,
+              "mailingName" text, address text, state text, pincode text, country text, pan text, contact text, mobile text, "gstType" text,
+              "creditLimit" numeric, "creditDays" text)
        on conflict (name) do update set parent = excluded.parent, opening = excluded.opening, closing = excluded.closing,
-         gstin = excluded.gstin, phone = excluded.phone, email = excluded.email, synced_at = now()`,
+         gstin = excluded.gstin, phone = excluded.phone, email = excluded.email,
+         mailing_name = excluded.mailing_name, address = excluded.address, state = excluded.state, pincode = excluded.pincode,
+         country = excluded.country, pan = excluded.pan, contact = excluded.contact, mobile = excluded.mobile, gst_type = excluded.gst_type,
+         credit_limit = excluded.credit_limit, credit_days = excluded.credit_days, synced_at = now()`,
       [JSON.stringify(uniq(ledgers))],
     );
     await c.query(`delete from tally_ledger where name <> all($1::text[])`, [ledgers.map((l) => l.name)]);

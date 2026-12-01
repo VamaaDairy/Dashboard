@@ -50,6 +50,16 @@ export interface FirmRow {
   // the rest of the Customer Master record
   firmClass: string | null; state: string | null; pincode: string | null; gstin: string | null; tallyName: string | null;
   creditLimit: number | null; created: Date | null;
+  address: string | null; area: string | null; district: string | null; email: string | null; landline: string | null;
+  pan: string | null; licenceNo: string | null; salesOfficerPhone: string | null;
+  /** the Route sheet's delivery route (Raipur 1 ...) and party */
+  deliveryRoute: string | null;
+  /** what Tally keeps on their ledger (copied with the masters): bills are printed with this */
+  tally: {
+    ledger: string; mailingName: string | null; address: string | null; state: string | null; pincode: string | null;
+    gstin: string | null; pan: string | null; phone: string | null; mobile: string | null; email: string | null; contact: string | null;
+    creditLimit: number | null; creditDays: string | null; balance: number | null; group: string | null;
+  } | null;
 }
 
 /** What a channel's list is narrowed to: search, type, status, state and sales officer. */
@@ -61,6 +71,11 @@ const FIRM_FROM = `fp_firm f
        left join fp_firm p on p.uid = f.parent_firm_uid
        left join fp_beat b on b.uid = f.beat_uid
        left join fp_staff so on so.uid = f.sales_contact_uid`;
+// the Route sheet's party for a customer, with its delivery route and the Tally ledger it is billed to
+const ROUTE_PARTY = `left join lateral (
+           select rp.name, rr.name as route, nullif(trim(rp.tally_ledger), '') as ledger from route_order_party rp
+             left join route_order_route rr on rr.id = rp.route_id where rp.firm_uid = f.uid limit 1) rop on true
+         left join tally_ledger tl on tl.name = coalesce(nullif(trim(f.tally_name), ''), rop.ledger)`;
 const OFFICER = `nullif(trim(so.first_name || ' ' || coalesce(so.last_name, '')), '')`;
 const FIRM_WHERE = `($2 = '%%' or lower(f.name) like $2 or lower(coalesce(f.firm_code, '')) like $2 or coalesce(f.phone, '') like $2
              or lower(coalesce(f.city, '')) like $2 or lower(coalesce(f.contact_person, '')) like $2 or upper(coalesce(f.gstin, '')) like upper($2)
@@ -88,8 +103,15 @@ export async function listFirms(kind: FirmKind, filter: FirmFilter = {}, page: n
               exists (select 1 from dist_login l where l.firm_uid = f.uid and l.active) as "appLogin",
               coalesce(o.n, 0)::int as orders, o.last as "lastOrder", coalesce(o.v90, 0)::float as value90,
               f.firm_class as "firmClass", f.state_state as state, f.pincode, f.gstin, f.tally_name as "tallyName",
-              f.credit_limit::float as "creditLimit", f.created_at as created
+              f.credit_limit::float as "creditLimit", f.created_at as created,
+              f.address, f.place as area, f.district, f.email, f.landline, f.pan, f.license_no as "licenceNo", so.phone as "salesOfficerPhone",
+              rop.route as "deliveryRoute",
+              case when tl.name is null then null else json_build_object(
+                'ledger', tl.name, 'mailingName', tl.mailing_name, 'address', tl.address, 'state', tl.state, 'pincode', tl.pincode,
+                'gstin', tl.gstin, 'pan', tl.pan, 'phone', tl.phone, 'mobile', tl.mobile, 'email', tl.email, 'contact', tl.contact,
+                'creditLimit', tl.credit_limit::float, 'creditDays', tl.credit_days, 'balance', tl.closing::float, 'group', tl.parent) end as tally
          from ${FIRM_FROM}
+         ${ROUTE_PARTY}
          left join lateral (
            select count(*) as n, max(bo.booking_time) as last,
                   sum(bo.total_cost) filter (where bo.booking_time > now() - interval '90 days') as v90
