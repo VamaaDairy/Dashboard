@@ -169,9 +169,25 @@ export const billsOf = (date: string) =>
     [date],
   );
 
+/**
+ * The next free bill number of the financial year: after our own last bill, and after the highest VD/<fy>/<n> sales
+ * voucher Tally already has (from our copy of Tally), so bills made here never reuse a number Tally holds.
+ */
 export async function nextVoucherNo(voucherDate: string): Promise<number> {
-  const r = await one<{ next_no: number }>(`select next_no from route_order_series where fy = $1`, [fyOf(voucherDate)]);
-  return r?.next_no ?? 1;
+  const fy = fyOf(voucherDate);
+  const r = await one<{ next_no: number | null; tally_max: number | null }>(
+    `select (select next_no from route_order_series where fy = $1) as next_no,
+            (select max((regexp_match(number, '^VD/' || $1 || '/(\\d+)$'))[1]::int) from tally_voucher where number like 'VD/' || $1 || '/%') as tally_max`,
+    [fy],
+  );
+  return Math.max(r?.next_no ?? 1, (r?.tally_max ?? 0) + 1);
+}
+
+/** Bill numbers in [numbers] that Tally already has (our copy of it). */
+export async function numbersInTally(numbers: string[]): Promise<string[]> {
+  if (!numbers.length) return [];
+  const rows = await query<{ number: string }>(`select distinct number from tally_voucher where number = any($1::text[])`, [numbers]);
+  return rows.map((r) => r.number);
 }
 
 export type IssueResult = { ok: true; count: number; first: string; last: string } | { ok: false; error: string };
@@ -188,6 +204,12 @@ export async function issueBills(date: string, startNo: number, who: string): Pr
     await c.query(`select pg_advisory_xact_lock(hashtext('route_order_bill'))`);
     const { ready } = await billingDay(date);
     if (!ready.length) return { ok: false, error: "No bills are ready for this date." };
+    // never a number Tally already has: the import would clash with an existing bill
+    const wanted = ready.map((_, i) => `VD/${fy}/${startNo + i}`);
+    const taken = await numbersInTally(wanted);
+    if (taken.length) {
+      return { ok: false, error: `Tally already has bill ${taken[0]}${taken.length > 1 ? ` and ${taken.length - 1} more of these numbers` : ""}. Start from ${await nextVoucherNo(voucherDate)} or later. Nothing was made.` };
+    }
     let no = startNo;
     let first = "", last = "";
     for (const draft of ready) {
