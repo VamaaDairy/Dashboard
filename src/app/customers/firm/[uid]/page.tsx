@@ -465,7 +465,30 @@ function Voucher({ v, kind, party, balance }: { v: TallyVoucher; kind: string; p
       {v.items.length ? (
         <section>
           <h3 className="mb-1 text-[13px] font-semibold text-foreground">Items</h3>
-          <div className="overflow-x-auto">
+          {/* phone: each item a block with its details labelled, nothing squeezed */}
+          <ol className="divide-y divide-border border-t border-border sm:hidden">
+            {v.items.map((it, j) => (
+              <li key={j} className="py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="text-[15px] font-semibold leading-snug text-foreground"><span className="mr-1.5 text-tertiary-foreground">{j + 1}.</span>{it.name}</div>
+                  <div className="shrink-0 text-[15px] font-semibold tabular-nums text-foreground">{money(it.amount)}</div>
+                </div>
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-[14px]">
+                  {([
+                    ["Quantity", it.qty],
+                    ["Rate", it.rate ? `${it.rate}${it.discount ? ` · ${it.discount}% off` : ""}` : null],
+                    ["HSN", it.hsn],
+                    ["Batch", it.batch],
+                    ["Godown", it.godown],
+                  ] as Array<[string, string | null | undefined]>).filter(([, x]) => x).map(([k, x]) => (
+                    <div key={k} className="min-w-0"><dt className="text-[12px] text-tertiary-foreground">{k}</dt><dd className="break-words text-foreground">{x}</dd></div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ol>
+          {/* larger screens: the table */}
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full">
               <thead><tr className={label}>
                 <th className={`${cell} w-8 text-left font-normal`}>#</th>
