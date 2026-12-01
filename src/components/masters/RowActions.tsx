@@ -14,11 +14,13 @@ interface Props {
   on: boolean | null;
   /** the edit form; /orders/<slug>/<id> when not given */
   editHref?: string;
+  /** no Delete button (the row can still be edited and switched on / off) */
+  noDelete?: boolean;
 }
 
 const btn = "rounded-md px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50";
 
-export function RowActions({ slug, id, noun, label, on, editHref }: Props) {
+export function RowActions({ slug, id, noun, label, on, editHref, noDelete }: Props) {
   const [pending, start] = useTransition();
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
@@ -43,7 +45,7 @@ export function RowActions({ slug, id, noun, label, on, editHref }: Props) {
           {on ? "Deactivate" : "Activate"}
         </button>
       ) : null}
-      <button
+      {noDelete ? null : <button
         type="button"
         disabled={pending}
         className={`${btn} text-destructive`}
@@ -53,7 +55,7 @@ export function RowActions({ slug, id, noun, label, on, editHref }: Props) {
         }}
       >
         Delete
-      </button>
+      </button>}
     </div>
   );
 }

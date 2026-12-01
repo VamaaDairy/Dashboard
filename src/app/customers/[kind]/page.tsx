@@ -69,7 +69,7 @@ export default async function CustomerListPage({ params, searchParams }: { param
         <PageHeader
           icon={Contact}
           title={`Customer Master · ${info.label}`}
-          subtitle={`${info.about} Contact, who serves them, sales officer, price list, app login and orders; open one for the full profile.`}
+          subtitle={`${info.about} Contact, who serves them, sales officer, price list and orders; open one for the full profile.`}
           actions={(
             <div className="flex items-center gap-2">
               <a href={exportHref} className={buttonVariants({ variant: "outline" })}><Download className="size-4" /> Export</a>
@@ -129,7 +129,7 @@ export default async function CustomerListPage({ params, searchParams }: { param
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
                 <tr>
-                  {[info.one, "Type", "Class", "Contact", "City", "State", "Pincode", "GSTIN", "Tally name", "Served by", "Serves", "Route", "Sales officer", "Price list", "Credit limit", "App", "Orders", "Last order", "Last 90 days", "Added", "Status"].map((h) => <th key={h} className={th}>{h}</th>)}
+                  {[info.one, "Type", "Class", "Contact", "City", "State", "Pincode", "GSTIN", "Tally name", "Served by", "Serves", "Route", "Sales officer", "Price list", "Credit limit", "Orders", "Last order", "Last 90 days", "Added", "Status"].map((h) => <th key={h} className={th}>{h}</th>)}
                   {canAdd ? <th className={th} /> : null}
                 </tr>
               </thead>
@@ -154,16 +154,15 @@ export default async function CustomerListPage({ params, searchParams }: { param
                     <td className={td}>{shown(f.salesOfficer)}</td>
                     <td className={td}>{f.priceList ?? <span className="text-muted-foreground">Standard</span>}</td>
                     <td className={`${td} num text-right`}>{f.creditLimit ? rs(f.creditLimit) : null}</td>
-                    <td className={td}>{f.appLogin ? <Pill tone="success">Login</Pill> : <Pill>No login</Pill>}</td>
                     <td className={`${td} num text-right`}>{f.orders || null}</td>
                     <td className={`${td} whitespace-nowrap`}>{day(f.lastOrder)}</td>
                     <td className={`${td} num text-right`}>{f.value90 ? rs(f.value90) : null}</td>
                     <td className={`${td} whitespace-nowrap`}>{day(f.created)}</td>
-                    <td className={td}>{f.active ? <Pill tone="success">Active</Pill> : <Pill>Inactive</Pill>}</td>
-                    {canAdd ? <td className={td}><RowActions slug="distribution" id={f.uid} noun="customer" label={f.name} on={f.active} editHref={`/customers/firm/${f.uid}/edit`} /></td> : null}
+                    <td className={td}>{f.active ? "Active" : "Inactive"}</td>
+                    {canAdd ? <td className={td}><RowActions slug="distribution" id={f.uid} noun="customer" label={f.name} on={f.active} editHref={`/customers/firm/${f.uid}/edit`} noDelete /></td> : null}
                   </tr>
                 ))}
-                {firms.length === 0 ? <tr><td colSpan={canAdd ? 22 : 21} className="px-3 py-10 text-center text-muted-foreground">{narrowed || type ? "No customer matches." : `No ${info.label.toLowerCase()} yet.`}</td></tr> : null}
+                {firms.length === 0 ? <tr><td colSpan={canAdd ? 21 : 20} className="px-3 py-10 text-center text-muted-foreground">{narrowed || type ? "No customer matches." : `No ${info.label.toLowerCase()} yet.`}</td></tr> : null}
               </tbody>
             </table>
         </div>
