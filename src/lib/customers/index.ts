@@ -59,6 +59,7 @@ export const FIRM_PAGE = 500;
 const FIRM_FROM = `fp_firm f
        join fp_channel ch on ch.uid = f.channel_uid and upper(ch.channel_code) = $1
        left join fp_firm p on p.uid = f.parent_firm_uid
+       left join fp_channel pch on pch.uid = p.channel_uid
        left join fp_beat b on b.uid = f.beat_uid
        left join fp_staff so on so.uid = f.sales_contact_uid`;
 const OFFICER = `nullif(trim(so.first_name || ' ' || coalesce(so.last_name, '')), '')`;
@@ -165,7 +166,8 @@ export interface FirmProfile {
   contactPerson: string | null; phone: string | null; landline: string | null; email: string | null;
   address: string | null; area: string | null; city: string | null; district: string | null; state: string | null; pincode: string | null;
   lat: number | null; lng: number | null; gstin: string | null; pan: string | null; licenceNo: string | null; creditLimit: number | null;
-  servedBy: { uid: string; name: string } | null; route: string | null;
+  /** who supplies them: a distributor / super stockist, or the company itself (company: true) */
+  servedBy: { uid: string; name: string; channel: string | null; company: boolean } | null; route: string | null;
   salesOfficer: string | null; salesOfficerPhone: string | null;
   priceList: string | null;
   logins: Array<{ kind: string; phone: string; active: boolean }>;
@@ -183,7 +185,7 @@ export async function firmProfile(uid: string): Promise<FirmProfile | null> {
             f.contact_person as "contactPerson", f.phone, f.landline, f.email, f.address, f.place as area, f.city, f.district,
             f.state_state as state, f.pincode, f.latitude as lat, f.longitude as lng, f.gstin, f.pan, f.license_no as "licenceNo",
             f.credit_limit as "creditLimit",
-            case when p.uid is null then null else json_build_object('uid', p.uid, 'name', p.name) end as "servedBy",
+            case when p.uid is null then null else json_build_object('uid', p.uid, 'name', p.name, 'channel', pch.channel, 'company', upper(coalesce(pch.channel_code, '')) = 'CMP') end as "servedBy",
             b.beat_name as route,
             nullif(trim(so.first_name || ' ' || coalesce(so.last_name, '')), '') as "salesOfficer", so.phone as "salesOfficerPhone",
             (select s.name from fp_slab_firm_mapping m join fp_slab s on s.uid = m.slab_uid where m.firm_uid = f.uid order by m.updated_at desc limit 1) as "priceList",
