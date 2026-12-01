@@ -4,6 +4,7 @@ import { one, pool, tx } from "@/lib/db";
 import { TALLY_COMPANY, attrName, chunks, collection, num, post, tag } from "@/lib/outstandings/tally";
 import { fetchVoucherIds, fetchVouchers, type RawVoucher } from "./vouchers";
 import { BILLING_FETCH, ledgerBilling } from "./ledger-billing";
+import { matchReturnsInTally } from "@/lib/cn/sales-return";
 
 /**
  * Keeps our copy of Tally (migration 133: tally_group, tally_ledger, tally_voucher and its lines) in step with Tally,
@@ -240,6 +241,8 @@ export async function runTallySync(): Promise<SyncRun> {
         await client.query(`update tally_sync set check_month = $1 where id = 1`, [ymd(next < copiedFrom ? newest : next)]);
       }
       await client.query(`update tally_sync set last_ok = now(), last_error = null where id = 1`);
+      // complaints whose sales return now shows in Tally are done
+      if (out.changed) await matchReturnsInTally().catch((e) => console.error("[tally] sales returns:", e instanceof Error ? e.message : e));
       if (out.changed || out.deleted || out.backfilled) console.log(`[tally] ${out.changed ?? 0} changed, ${out.deleted ?? 0} deleted, ${out.backfilled} copied${out.backfillTo ? ` (copy back to ${out.backfillTo})` : ""}`);
     } catch (e) {
       out.error = e instanceof Error ? e.message : String(e);

@@ -15,7 +15,7 @@ export default async function CnDashboardPage({ searchParams }: PageProps<"/cn/d
   return (
     <div className="flex flex-1 flex-col bg-background p-4 md:p-6">
       <div className="mx-auto w-full max-w-7xl space-y-5">
-        <PageHeader icon={LayoutDashboard} title="CN Management · Dashboard" subtitle="Complaint volume, turnaround, credit note value, repeat complaints and CAPA follow-up." />
+        <PageHeader icon={LayoutDashboard} title="Complaints & sales returns · Dashboard" subtitle="Complaint volume, turnaround, sales return value, repeat complaints and CAPA follow-up." />
         <CnPeriod from={from} to={to} today={today} />
         <CnDashboard all={all} rows={inPeriod} today={today} />
       </div>

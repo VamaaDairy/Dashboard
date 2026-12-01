@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { fail, readJson, tooMany } from "@/lib/shop/api";
 import { customerFromRequest } from "@/lib/shop/customer";
-import { APP_CATEGORIES, d2cComplaints, raiseD2c, readComplaint } from "@/lib/cn/app";
+import { APP_CATEGORIES, PRODUCT_ISSUES, SERVICE_ISSUES, d2cComplaints, raiseD2c, readComplaint } from "@/lib/cn/app";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const me = await customerFromRequest(req);
   if (!me) return fail(401, "Please sign in again.");
-  return NextResponse.json({ categories: APP_CATEGORIES, complaints: await d2cComplaints(me.id) });
+  return NextResponse.json({ categories: APP_CATEGORIES, productIssues: PRODUCT_ISSUES, serviceIssues: SERVICE_ISSUES, complaints: await d2cComplaints(me.id) });
 }
 
 /**

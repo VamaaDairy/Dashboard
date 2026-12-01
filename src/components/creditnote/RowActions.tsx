@@ -15,7 +15,7 @@ export function RowActions({ note }: { note: CreditNote }) {
   const [pending, start] = useTransition();
 
   function remove() {
-    if (!window.confirm(`Delete credit note ${note.challan_no}? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete sales return ${note.challan_no}? This cannot be undone.`)) return;
     start(async () => {
       const res = await deleteCreditNote(note.id);
       if (!res.ok) { setError(res.error); return; }

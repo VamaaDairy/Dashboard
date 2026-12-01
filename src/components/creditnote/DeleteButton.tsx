@@ -6,7 +6,7 @@ import { Trash2 } from "lucide-react";
 import { deleteCreditNote } from "@/app/credit-note/actions";
 import { Button } from "@/components/ui/button";
 
-/** Deletes a credit note and all its items, after a confirmation. `redirectTo` is for the detail page. */
+/** Deletes a sales return and all its items, after a confirmation. `redirectTo` is for the detail page. */
 export function DeleteButton({ id, label, redirectTo, compact }: {
   id: string; label: string; redirectTo?: string; compact?: boolean;
 }) {
@@ -15,7 +15,7 @@ export function DeleteButton({ id, label, redirectTo, compact }: {
   const [pending, start] = useTransition();
 
   function remove() {
-    if (!window.confirm(`Delete credit note ${label}? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete sales return ${label}? This cannot be undone.`)) return;
     start(async () => {
       const res = await deleteCreditNote(id);
       if (!res.ok) { setError(res.error); return; }
@@ -27,7 +27,7 @@ export function DeleteButton({ id, label, redirectTo, compact }: {
 
   if (compact) {
     return (
-      <button type="button" onClick={remove} disabled={pending} title="Delete credit note"
+      <button type="button" onClick={remove} disabled={pending} title="Delete sales return"
         className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50">
         <Trash2 className="h-4 w-4" />
       </button>

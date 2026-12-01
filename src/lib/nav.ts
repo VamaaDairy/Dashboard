@@ -124,13 +124,15 @@ const outstandings: NavItem = {
     { href: "/outstandings/statements", key: "outstandings", label: "Statements" },
   ],
 };
-const creditNotes: NavItem = { href: "/credit-note", key: "creditnote", label: "Credit notes", icon: ReceiptText };
+// in this project a credit note IS a sales return (Tally books them as Sales Return vouchers)
+const creditNotes: NavItem = { href: "/credit-note", key: "creditnote", label: "Sales returns register", icon: ReceiptText };
 const cnManagement: NavItem = {
-  href: "/cn", key: "cn", label: "CN Management", icon: ClipboardCheck,
+  href: "/cn", key: "cn", label: "Complaints & sales returns", icon: ClipboardCheck,
   children: [
     { href: "/cn", key: "cn", label: "All complaints", exact: true },
     { href: "/cn/approvals", key: "cn.approve", label: "Approvals" },
-    { href: "/cn/finance", key: "cn.finance", label: "Finance posting" },
+    { href: "/cn/finance", key: "cn.finance", label: "Issue sales returns" },
+    { href: "/cn/returns", key: "cn", label: "Sales returns → Tally file" },
   ],
 };
 // Dashboards: each sits in its own section and again in MIS
@@ -150,8 +152,8 @@ const dash = {
   distSales: orders("Distributor sales", BarChart3, ["primarySalesReport", "secondarySalesReport", ["orderBookingReport", "Secondary order booking"]]),
   fieldActivity: orders("Field activity", MapPinned, ["activity", "customerActivity", "customerLocation"]),
   kpi: orders("KPI", Target, ["kpiTargets"]),
-  creditNotes: { href: "/credit-note/dashboard", key: "creditnote.dashboard", label: "Credit notes", icon: ReceiptText } as NavItem,
-  cn: { href: "/cn/dashboard", key: "cn.dashboard", label: "Complaints & CN", icon: ClipboardCheck } as NavItem,
+  creditNotes: { href: "/credit-note/dashboard", key: "creditnote.dashboard", label: "Sales returns register", icon: ReceiptText } as NavItem,
+  cn: { href: "/cn/dashboard", key: "cn.dashboard", label: "Complaints & sales returns", icon: ClipboardCheck } as NavItem,
 };
 
 /** A dashboard as a sub-page right under the data-entry page it belongs to. */
@@ -310,6 +312,8 @@ const WORKING: NavSection[] = [
             ],
           },
           dash.d2cSales,
+          // complaints raised in the Gaia app, through to the refund or rejection
+          { href: "/cn?source=d2c", key: "cn", label: "Complaints", icon: ClipboardCheck },
         ],
       },
       {
@@ -373,7 +377,11 @@ const WORKING: NavSection[] = [
   {
     id: "distributor", label: "Distributor & Retail", icon: Network,
     groups: [
-      { label: "Orders", items: items(distAppOrders, salesStock, dash.distSales) },
+      {
+        label: "Orders",
+        // complaints from the Distributors app and sales officers, through to the credit note, sales return or rejection
+        items: items(distAppOrders, salesStock, dash.distSales, { href: "/cn?source=trade", key: "cn", label: "Complaints", icon: ClipboardCheck }),
+      },
       {
         label: "Customers & products",
         items: items(
@@ -440,7 +448,7 @@ const WORKING: NavSection[] = [
         items: [
           outstandings,
           pod,
-          { ...creditNotes, children: [{ href: "/credit-note", key: "creditnote", label: "All credit notes", exact: true }, dashLeaf(dash.creditNotes)] },
+          { ...creditNotes, children: [{ href: "/credit-note", key: "creditnote", label: "All sales returns", exact: true }, dashLeaf(dash.creditNotes)] },
           { ...cnManagement, children: [...cnManagement.children!, dashLeaf(dash.cn)] },
         ],
       },

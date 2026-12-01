@@ -12,10 +12,10 @@ export const STAGES: { key: Stage; label: string; who: string }[] = [
   { key: "registered", label: "Registered", who: "MIS" },
   { key: "logged", label: "Logged", who: "MIS" },
   { key: "assigned", label: "Investigation", who: "Department" },
-  { key: "rca_done", label: "RCA & CAPA done", who: "Sales / CN owner" },
-  { key: "recommended", label: "CN recommended", who: "Approver" },
+  { key: "rca_done", label: "RCA & CAPA done", who: "Sales / complaint owner" },
+  { key: "recommended", label: "Sales return recommended", who: "Approver" },
   { key: "approved", label: "Approved", who: "Finance" },
-  { key: "posted", label: "CN posted", who: "Closure" },
+  { key: "posted", label: "Sales return issued", who: "Closure" },
   { key: "closed", label: "Closed", who: "" },
 ];
 
@@ -29,6 +29,16 @@ export const CUSTOMER_TYPES = ["Retailer", "Dealer", "Café / HoReCa", "Distribu
 /** How a D2C refund was paid out, recorded by finance once it is done. */
 export const REFUND_MODES = ["Easebuzz (to the original payment)", "UPI", "Bank transfer", "Cash"];
 
+/**
+ * What a complaint is about. Product complaints name the issue on each product (with its quantity); the rest are about
+ * the service. The apps send these exact strings.
+ */
+export const PRODUCT_ISSUES = [
+  "Leakage / damaged", "Quality (sour, taste, smell)", "Short quantity", "Wrong item", "Expired / short shelf life", "Packaging defect",
+];
+export const SERVICE_ISSUES = ["Late delivery", "Billing / price", "Delivery staff", "Other"];
+
+/** The older single list (dashboard registrations, earlier app builds). */
 export const CATEGORIES = [
   "Product quality", "Damaged / leaking pack", "Short quantity", "Wrong item delivered",
   "Expired / short shelf life", "Late delivery", "Packaging defect", "Other",
@@ -50,7 +60,7 @@ export const CAPA_REVIEW_DAYS = 30;
 /** Same product + category again within this many days of an earlier complaint is a repeat. */
 export const REPEAT_WINDOW_DAYS = 90;
 
-/** Approval matrix: who must approve a CN of a given value, lowest authority first. */
+/** Approval matrix: who must approve a sales return of a given value, lowest authority first. */
 export const APPROVAL_MATRIX: { level: string; upto: number }[] = [
   { level: "Sales Manager", upto: 5_000 },
   { level: "Head of Sales", upto: 25_000 },

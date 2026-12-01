@@ -37,7 +37,7 @@ const blank = (key: number): Row => ({
   claim_cases: "", claim_loose: "",
 });
 
-/** New credit note, or edit one that is still pending. Any number of items; approval is decided on the note's own page. */
+/** New sales return, or edit one that is still pending. Any number of items; approval is decided on the note's own page. */
 export function CreditNoteForm({ note, today, skus }: { note?: CreditNote; today: string; skus: SkuOption[] }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +173,7 @@ export function CreditNoteForm({ note, today, skus }: { note?: CreditNote; today
       </Section>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={pending}>{pending ? "Saving…" : note ? "Save changes" : "Create credit note"}</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Saving…" : note ? "Save changes" : "Create sales return"}</Button>
         <Link href={note ? `/credit-note/${note.id}` : "/credit-note"} className="text-sm text-muted-foreground hover:underline">Cancel</Link>
         {error ? <span className="text-[13px] font-semibold text-destructive">{error}</span> : null}
       </div>

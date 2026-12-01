@@ -41,9 +41,18 @@ export interface Complaint {
   /** where it was raised (dashboard, d2c, distributor, salesforce) and the order it is about */
   source: "dashboard" | "d2c" | "distributor" | "salesforce";
   shop_order_id: number | null; shop_order_no: string | null; booking_order_uid: string | null; booking_order_id: number | null; firm_uid: string | null;
-  items: Array<{ sku: string; name: string; qty: number; unitPrice: number; value: number }> | null;
+  /** the products, each with its quantity and issue, priced as on the order (unitPrice per piece, GST included) */
+  items: Array<{ sku: string; name: string; qty: number; unitPrice: number; value: number; issue?: string | null }> | null;
   photo_ids: number[];
-  /** D2C complaints end with a refund instead of a credit note */
+  /** about products (each with its issue) or the service (late delivery, billing ...) */
+  kind: "product" | "service";
+  service_issue: string | null;
+  /** the sales return made from the products (db/138): prepared on recommendation, numbered when finance confirms */
+  sales_return: import("./sales-return").SalesReturn | null;
+  /** when its Tally file was downloaded, and when the Tally copy showed it booked */
+  sr_xml_at: string | null;
+  sr_in_tally_at: string | null;
+  /** D2C complaints end with a refund instead of a sales return */
   refund_value: number | null; refund_mode: string | null; refund_ref: string | null; refund_on: string | null; refund_by: string | null;
 }
 
@@ -62,11 +71,13 @@ const PLAIN = [
   "approver_level", "approved_value", "approved_by", "approval_remark", "cn_number", "cn_value", "finance_by",
   "return_verified_by", "return_remark", "closed_by", "closure_remark", "capa_effective", "capa_review_by", "capa_review_remark",
   "source", "shop_order_id", "booking_order_uid", "firm_uid", "items", "refund_value", "refund_mode", "refund_ref", "refund_by", "sku_no",
+  "kind", "service_issue", "sales_return",
 ];
 const COLUMNS = [
   ...PLAIN.map((c) => `c.${c}`),
   ...DATES.map((c) => `to_char(c.${c}, 'YYYY-MM-DD') as ${c}`),
   "c.created_at::text as created_at",
+  "c.sr_xml_at::text as sr_xml_at", "c.sr_in_tally_at::text as sr_in_tally_at",
   "(select o.order_no from shop_order o where o.id = c.shop_order_id) as shop_order_no",
   "(select b.order_id from fp_booking_order b where b.uid = c.booking_order_uid) as booking_order_id",
   "coalesce((select array_agg(p.id order by p.id) from cn_photo p where p.complaint_id = c.id), '{}') as photo_ids",

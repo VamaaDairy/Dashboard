@@ -199,7 +199,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
               <Account key={o.uid} title={`Also a ${o.kind.toLowerCase()} (same mobile)`} id={o.name} meta={o.code ?? undefined} href={`/customers/firm/${o.uid}`} />
             ))}
           </Card>
-          <Card title="Credit notes" note="Matched by name or mobile">
+          <Card title="Sales returns" note="Matched by name or mobile">
             {x.creditNotes.length ? (
               <Table head={["Challan", "Date", "Status"]}>
                 {x.creditNotes.map((c) => (
@@ -210,7 +210,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
                   </tr>
                 ))}
               </Table>
-            ) : <Empty>No credit notes.</Empty>}
+            ) : <Empty>No sales returns.</Empty>}
           </Card>
           <Card title="Complaints" note="Matched by name or mobile">
             {x.complaints.length ? (
@@ -257,7 +257,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
       ) : null}
 
       {tab === "activity" ? (
-        <Card title="Activity" note="Orders, order updates, complaints, credit notes, their own changes in the app and edits to their record, newest first">
+        <Card title="Activity" note="Orders, order updates, complaints, sales returns, their own changes in the app and edits to their record, newest first">
           <Timeline rows={f.kind === "retailers" ? more.timeline.map((t) => ({ ...t, href: t.href?.replace("/app-orders/distributors/", "/app-orders/retailers/") ?? null })) : more.timeline} />
         </Card>
       ) : null}
@@ -357,13 +357,13 @@ function Products({ rows }: { rows: FirmExtras["products"] }) {
   );
 }
 
-const LEDGER_KIND: Record<string, string> = { sales: "Bill", sale: "Bill", rcpt: "Payment", jrnl: "Adjustment", receipt: "Payment", "credit note": "Credit note", "c/note": "Credit note", "debit note": "Debit note", "d/note": "Debit note", journal: "Adjustment" };
+const LEDGER_KIND: Record<string, string> = { sales: "Bill", sale: "Bill", rcpt: "Payment", jrnl: "Adjustment", receipt: "Payment", "sales return": "Sales return", "c/note": "Sales return", "debit note": "Debit note", "d/note": "Debit note", journal: "Adjustment" };
 const count = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "entry" : "entries"}`;
 const owedText = (v: number) => (v < -0.005 ? `${rs(-v)} advance` : rs(v));
 const readTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /**
- * Their account as Tally keeps it: what is owed now, the period at a glance, and every bill, payment, credit note
+ * Their account as Tally keeps it: what is owed now, the period at a glance, and every bill, payment, sales return
  * and adjustment with the balance after it, newest first. Read from Tally (nothing written); the last copy shows when
  * Tally can't be reached.
  */
@@ -595,7 +595,7 @@ function Voucher({ v, kind, party, balance }: { v: TallyVoucher; kind: string; p
   );
 }
 
-const KIND_LABEL: Record<string, string> = { order: "Order", record: "Record", self: "In the app", complaint: "Complaint", "credit note": "Credit note" };
+const KIND_LABEL: Record<string, string> = { order: "Order", record: "Record", self: "In the app", complaint: "Complaint", "sales return": "Sales return" };
 
 function Timeline({ rows }: { rows: TimelineItem[] }) {
   if (!rows.length) return <Empty>Nothing has happened yet.</Empty>;

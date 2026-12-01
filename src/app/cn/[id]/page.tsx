@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Panel, Pill, Row, Rows, StagePill, StageTrack, TatPill } from "@/components/cn/ui";
 import { StagePanel } from "@/components/cn/StagePanel";
+import { ComplaintLines } from "@/components/cn/ComplaintLines";
+import { SalesReturnView } from "@/components/cn/SalesReturnView";
 import { dmy } from "@/components/cn/ComplaintList";
 import { getComplaint, listComplaints, listEvents, repeatsOf } from "@/lib/cn/data";
 import { CAPA_REVIEW_DAYS, REPEAT_WINDOW_DAYS, rupees, tatOf } from "@/lib/cn/sop";
@@ -93,13 +95,9 @@ export default async function ComplaintPage({ params }: PageProps<"/cn/[id]">) {
                   </span>
                 } />
                 <Row label="Quantity affected" value={`${c.qty_affected} ${c.qty_unit}`} />
-                <Row label="Complaint type" value={c.category} />
+                <Row label="Complaint type" value={c.kind === "service" ? `Service: ${c.service_issue ?? c.category}` : c.items?.length ? `Products: ${[...new Set(c.items.map((l) => l.issue ?? c.category))].join(", ")}` : c.category} />
                 <Row label="Description" value={c.description} />
-                {c.items?.length ? (
-                  <Row label="Items" value={
-                    <ul className="space-y-0.5">{c.items.map((l) => <li key={l.sku}>{l.name} × {l.qty} <span className="text-tertiary-foreground">({rupees(l.value)})</span></li>)}</ul>
-                  } />
-                ) : null}
+
                 {c.evidence_url ? (
                   <Row label="Photo / video" value={
                     <a href={c.evidence_url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1.5 text-info underline-offset-2 hover:underline">
@@ -126,6 +124,13 @@ export default async function ComplaintPage({ params }: PageProps<"/cn/[id]">) {
                 <Row label="Registered by" value={c.registered_by} />
               </Rows>
             </Panel>
+
+            {c.items?.length ? (
+              <Panel title="Products" description="Each product with its quantity and issue, priced as on the order. The sales return is made from these.">
+                <ComplaintLines id={c.id} lines={c.items} fallbackIssue={c.category}
+                  editable={can.edit && ["registered", "logged", "assigned", "rca_done"].includes(c.stage)} />
+              </Panel>
+            ) : null}
 
             {c.mis_on ? (
               <Panel title="MIS & assignment" flush>
@@ -157,18 +162,19 @@ export default async function ComplaintPage({ params }: PageProps<"/cn/[id]">) {
             ) : null}
 
             {c.recommended_on || c.approved_on || c.cn_number || c.refund_value !== null ? (
-              <Panel title={c.source === "d2c" ? "Refund" : "Credit note"} flush>
+              <Panel title={c.source === "d2c" ? "Refund" : "Sales return"} flush>
                 <Rows>
-                  <Row label="Recommended" value={c.recommended_value !== null ? `${rupees(c.recommended_value)} - ${by(c.recommended_by, c.recommended_on)}` : c.outcome === "no_cn" ? `No credit note - ${by(c.recommended_by, c.recommended_on)}` : ""} />
+                  <Row label="Recommended" value={c.recommended_value !== null ? `${rupees(c.recommended_value)} - ${by(c.recommended_by, c.recommended_on)}` : c.outcome === "no_cn" ? `No sales return - ${by(c.recommended_by, c.recommended_on)}` : ""} />
                   <Row label="Remark" value={c.recommend_remark} />
                   <Row label="Approval needed" value={c.approval_level ? `${c.approval_level} or higher` : ""} />
                   <Row label="Decision" value={c.approved_on ? `${c.approved_value !== null ? `${rupees(c.approved_value)} approved as ${c.approver_level}` : "Rejected"} - ${by(c.approved_by, c.approved_on)}` : ""} />
                   <Row label="Approval remark" value={c.approval_remark} />
-                  <Row label="CN posted" value={c.cn_number ? `${c.cn_number} · ${dmy(c.cn_date)} · ${rupees(c.cn_value)} - ${by(c.finance_by, c.finance_on)}` : ""} />
+                  <Row label="Sales return issued" value={c.cn_number ? `${c.cn_number} · ${dmy(c.cn_date)} · ${rupees(c.cn_value)} - ${by(c.finance_by, c.finance_on)}` : ""} />
                   <Row label="Refunded" value={c.refund_value !== null ? `${rupees(c.refund_value)} by ${c.refund_mode} · ref ${c.refund_ref} · ${dmy(c.refund_on)} - ${c.refund_by}` : ""} />
-                  <Row label="Return material" value={c.return_required ? (c.return_verified_on ? `Verified - ${by(c.return_verified_by, c.return_verified_on)} - ${c.return_remark}` : "To be returned and verified") : ""} />
+                  {c.return_required ? <Row label="Return material" value={c.return_verified_on ? `Verified - ${by(c.return_verified_by, c.return_verified_on)} - ${c.return_remark}` : "To be returned and verified"} /> : null}
                   <Row label="Closed" value={c.closed_on ? `${by(c.closed_by, c.closed_on)}${c.closure_remark ? ` - ${c.closure_remark}` : ""}` : ""} />
                 </Rows>
+                {c.sales_return ? <div className="border-t border-border px-4 py-3"><SalesReturnView r={c.sales_return} xmlAt={c.sr_xml_at} inTallyAt={c.sr_in_tally_at} /></div> : null}
               </Panel>
             ) : null}
           </div>
@@ -180,14 +186,14 @@ export default async function ComplaintPage({ params }: PageProps<"/cn/[id]">) {
               <dl className="mt-4 space-y-2 border-t border-border pt-3 text-[12px]">
                 {c.recommended_value !== null ? <Line label="Recommended">{rupees(c.recommended_value)}</Line> : null}
                 {c.approved_value !== null ? <Line label="Approved">{rupees(c.approved_value)}</Line> : null}
-                {c.cn_number ? <Line label={`CN ${c.cn_number}`}>{rupees(c.cn_value)}</Line> : null}
+                {c.cn_number ? <Line label={`Sales return ${c.cn_number}`}>{rupees(c.cn_value)}</Line> : null}
                 {c.refund_value !== null ? <Line label="Refunded">{rupees(c.refund_value)}</Line> : null}
                 <Line label="Customer">{c.customer_name}</Line>
                 {c.department ? <Line label="Department">{c.department}</Line> : null}
                 {c.outcome ? (
                   <div className="flex items-center justify-between gap-3">
                     <dt className="text-tertiary-foreground">Outcome</dt>
-                    <dd><Pill tone={c.outcome === "cn_issued" || c.outcome === "refunded" ? "success" : "neutral"}>{c.outcome === "cn_issued" ? "CN issued" : c.outcome === "refunded" ? "Refunded" : c.outcome === "rejected" ? "Rejected" : "No CN"}</Pill></dd>
+                    <dd><Pill tone={c.outcome === "cn_issued" || c.outcome === "refunded" ? "success" : "neutral"}>{c.outcome === "cn_issued" ? "Sales return issued" : c.outcome === "refunded" ? "Refunded" : c.outcome === "rejected" ? "Rejected" : "No sales return"}</Pill></dd>
                   </div>
                 ) : null}
               </dl>

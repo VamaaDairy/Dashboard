@@ -34,7 +34,7 @@ export default async function CreditNotesPage({ searchParams }: PageProps<"/cred
       <div className="mx-auto w-full max-w-6xl space-y-5">
         <PageHeader
           icon={ReceiptText}
-          title="Credit notes"
+          title="Sales returns"
           subtitle="Material returned by customers, and whether it has been approved."
           actions={
             <div className="flex flex-wrap items-center gap-2">
@@ -52,7 +52,7 @@ export default async function CreditNotesPage({ searchParams }: PageProps<"/cred
                 </button>
               </form>
               <Link href="/credit-note/new" className={buttonVariants()}>
-                <Plus className="h-4 w-4" /> New credit note
+                <Plus className="h-4 w-4" /> New sales return
               </Link>
             </div>
           }
@@ -60,7 +60,7 @@ export default async function CreditNotesPage({ searchParams }: PageProps<"/cred
 
         <NoteFilters filter={filter} options={filterOptions(all)} counts={counts} today={now} shown={rows.length} total={all.length} />
 
-        <Section title="Credit notes">
+        <Section title="Sales returns">
           <div className="overflow-x-auto">
             <table className="w-full text-[13px]">
               <THead>
@@ -76,7 +76,7 @@ export default async function CreditNotesPage({ searchParams }: PageProps<"/cred
               </THead>
               <tbody>
                 {rows.length === 0 ? (
-                  <Empty colSpan={9}>No credit notes match.</Empty>
+                  <Empty colSpan={9}>No sales returns match.</Empty>
                 ) : rows.map((n) => (
                   <tr key={n.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                     <td className="px-3 py-2 font-medium">

@@ -8,7 +8,7 @@ import { periodFrom } from "@/lib/dash/period";
 
 export const dynamic = "force-dynamic";
 
-/** Credit notes over a period (default: last 30 days), narrowed by any of the same filters as the list. */
+/** Sales returns over a period (default: last 30 days), narrowed by any of the same filters as the list. */
 export default async function CreditNoteDashboardPage({ searchParams }: PageProps<"/credit-note/dashboard">) {
   const sp = await searchParams;
   const { from, to, today } = periodFrom(sp);
@@ -25,7 +25,7 @@ export default async function CreditNoteDashboardPage({ searchParams }: PageProp
   return (
     <div className="flex flex-1 flex-col bg-background p-4 md:p-6">
       <div className="mx-auto w-full max-w-7xl space-y-5">
-        <PageHeader icon={LayoutDashboard} title="Credit notes · Dashboard" subtitle="What customers have claimed, what has been approved, and what is still waiting." />
+        <PageHeader icon={LayoutDashboard} title="Sales returns · Dashboard" subtitle="What customers have claimed, what has been approved, and what is still waiting." />
         <NoteFilters filter={filter} options={filterOptions(all)} counts={counts} today={today} shown={notes.length} total={all.length} />
         <CreditDashboard from={from} to={to} today={today} notes={notes} />
       </div>

@@ -6,7 +6,7 @@ import { today } from "@/lib/dates";
 export const dynamic = "force-dynamic";
 
 /**
- * Credit notes as an Excel file. ?from=YYYY-MM-DD&to=YYYY-MM-DD (challan date; default: this month so far), plus any
+ * Sales returns as an Excel file. ?from=YYYY-MM-DD&to=YYYY-MM-DD (challan date; default: this month so far), plus any
  * of the page's other filters (status, customer, product, reason, team, checked, approver, q). The proxy has already
  * checked the signed-in user can open /credit-note.
  */

@@ -130,7 +130,8 @@ export function totalsOf(lines: Array<Pick<VoucherLine, "amount" | "gst">>, inte
   };
 }
 
-const lineOf = (l: BillInputLine, p: BillProduct): VoucherLine => {
+/** One order line as a Tally voucher line: pieces to the Tally unit, the GST-inclusive piece price to the rate without GST. */
+export const lineOf = (l: Pick<BillInputLine, "sku" | "qty" | "rate">, p: BillProduct): VoucherLine => {
   const pack = Number(p.pack_size) > 0 ? Number(p.pack_size) : 1;
   const gst = Number(p.gst_pct);
   const qty = l.qty / pack;

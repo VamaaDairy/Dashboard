@@ -20,15 +20,28 @@ const VIEWS: { key: string; label: string; test: (c: Complaint, today: string) =
   { key: "rejected", label: "Rejected", test: (c: Complaint) => c.stage === "rejected" },
 ];
 
+/** Each app's complaints on their own (the D2C and Distributor & Retail sections link here), or all of them. */
+const SOURCES: Record<string, { title: string; subtitle: string; test: (c: Complaint) => boolean }> = {
+  d2c: { title: "Gaia app complaints", subtitle: "Complaints customers raised in the Gaia (D2C) app, through to the refund or rejection.", test: (c) => c.source === "d2c" },
+  trade: {
+    title: "Distributor & retailer complaints",
+    subtitle: "Complaints from the Gaia Distributors app (distributors and retailers) and those sales officers raised for them, through to the sales return, sales return or rejection.",
+    test: (c) => c.source === "distributor" || c.source === "salesforce",
+  },
+  dashboard: { title: "Complaints registered in the office", subtitle: "Complaints entered here in the dashboard.", test: (c) => c.source === "dashboard" },
+};
+
 export default async function ComplaintsPage({ searchParams }: PageProps<"/cn">) {
   const sp = await searchParams;
   const get = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string).trim() : "");
   const view = VIEWS.find((v) => v.key === get("view")) ?? VIEWS[0];
   const dept = get("dept");
+  const source = SOURCES[get("source")] ? get("source") : "";
+  const from = source ? SOURCES[source] : null;
   const q = get("q").toLowerCase();
   const now = today();
 
-  const all = await listComplaints();
+  const all = (await listComplaints()).filter((c) => !from || from.test(c));
   const base = all.filter((c) => (!dept || c.department === dept) && (!q || [
     c.complaint_no, c.customer_name, c.invoice_no, c.product_name, c.batch_no, c.category, c.cn_number,
   ].filter(Boolean).join(" ").toLowerCase().includes(q)));
@@ -44,6 +57,7 @@ export default async function ComplaintsPage({ searchParams }: PageProps<"/cn">)
     const qs = new URLSearchParams();
     if (v) qs.set("view", v);
     if (dept) qs.set("dept", dept);
+    if (source) qs.set("source", source);
     if (q) qs.set("q", get("q"));
     return qs.size ? `/cn?${qs}` : "/cn";
   };
@@ -53,8 +67,8 @@ export default async function ComplaintsPage({ searchParams }: PageProps<"/cn">)
       <div className="mx-auto w-full max-w-7xl space-y-5">
         <PageHeader
           icon={ClipboardCheck}
-          title="Complaints & credit notes"
-          subtitle="Every credit note starts from a registered complaint, a root cause and a named owner."
+          title={from?.title ?? "Complaints & sales returns"}
+          subtitle={from?.subtitle ?? "Every sales return starts from a registered complaint, a root cause and a named owner."}
           actions={<Link href="/cn/new" className={buttonVariants({ variant: "primary" })}><Plus className="size-4" /> Register complaint</Link>}
         />
 
