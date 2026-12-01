@@ -12,6 +12,13 @@ import { atLeast, levelFor } from "@/lib/access";
 import { CUSTOMER_KINDS, FIRM_PAGE, customerCounts, firmFilterOptions, firmTypes, isCustomerKind, listFirms, servedBy, type FirmFilter, type FirmKind, type FirmRow } from "@/lib/customers";
 import { cn } from "@/lib/utils";
 
+/** Every detail of a customer in its row: our record, the Route sheet's delivery route, and Tally's billing details. */
+const COLUMNS = (one: string) => [
+  one, "Type", "Class", "Contact", "Address", "Beat", "Delivery route", "Sales officer", "Served by", "Serves", "Price list",
+  "Credit limit", "Credit days", "Outstanding", "GSTIN", "PAN", "FSSAI", "Tally billing (name, address)", "App login",
+  "Orders", "Last order", "Last 90 days", "Added", "Status",
+];
+
 export const dynamic = "force-dynamic";
 
 const rs = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -129,7 +136,7 @@ export default async function CustomerListPage({ params, searchParams }: { param
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
                 <tr>
-                  {[info.one, "Type", "Class", "Contact", "City", "State", "Pincode", "GSTIN", "Tally name", "Served by", "Serves", "Route", "Sales officer", "Price list", "Credit limit", "Orders", "Last order", "Last 90 days", "Added", "Status"].map((h) => <th key={h} className={th}>{h}</th>)}
+                  {COLUMNS(info.one).map((h) => <th key={h} className={th}>{h}</th>)}
                   {canAdd ? <th className={th} /> : null}
                 </tr>
               </thead>
@@ -142,18 +149,42 @@ export default async function CustomerListPage({ params, searchParams }: { param
                     </td>
                     <td className={`${td} whitespace-nowrap`}>{f.type === "Not set" ? null : shown(f.type)}</td>
                     <td className={td}>{shown(f.firmClass)}</td>
-                    <td className={`${td} whitespace-nowrap`}>{shown(f.contactPerson) ? <div>{f.contactPerson}</div> : null}{shown(f.phone) ? <div className="font-mono text-xs text-muted-foreground">{f.phone}</div> : null}</td>
-                    <td className={td}>{shown(f.city)}</td>
-                    <td className={`${td} whitespace-nowrap`}>{shown(f.state)}</td>
-                    <td className={`${td} font-mono text-xs`}>{shown(f.pincode)}</td>
-                    <td className={`${td} font-mono text-xs`}>{shown(f.gstin)}</td>
-                    <td className={`${td} min-w-40`}>{shown(f.tallyName)}</td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      {shown(f.contactPerson) ? <div>{f.contactPerson}</div> : null}
+                      {shown(f.phone) ? <div className="font-mono text-xs text-muted-foreground">{f.phone}</div> : null}
+                      {shown(f.landline) ? <div className="font-mono text-xs text-muted-foreground">{f.landline}</div> : null}
+                      {shown(f.email) ? <div className="text-xs text-muted-foreground">{f.email}</div> : null}
+                    </td>
+                    <td className={`${td} min-w-56`}>
+                      {[f.address, f.area].filter((x) => shown(x)).join(", ") ? <div>{[f.address, f.area].filter((x) => shown(x)).join(", ")}</div> : null}
+                      <div className="text-xs text-muted-foreground">{[f.city, f.district !== f.city ? f.district : null, f.state, f.pincode].filter((x) => shown(x)).join(", ")}</div>
+                    </td>
+                    <td className={td}>{shown(f.route)}</td>
+                    <td className={`${td} whitespace-nowrap`}>{shown(f.deliveryRoute)}</td>
+                    <td className={`${td} whitespace-nowrap`}>{shown(f.salesOfficer) ? <div>{f.salesOfficer}</div> : null}{shown(f.salesOfficerPhone) ? <div className="font-mono text-xs text-muted-foreground">{f.salesOfficerPhone}</div> : null}</td>
                     <td className={td}>{f.servedByUid ? <Link href={`/customers/firm/${f.servedByUid}`} className="hover:underline">{f.servedBy}</Link> : null}</td>
                     <td className={`${td} num text-right`}>{f.serves || null}</td>
-                    <td className={td}>{shown(f.route)}</td>
-                    <td className={td}>{shown(f.salesOfficer)}</td>
                     <td className={td}>{f.priceList ?? <span className="text-muted-foreground">Standard</span>}</td>
-                    <td className={`${td} num text-right`}>{f.creditLimit ? rs(f.creditLimit) : null}</td>
+                    <td className={`${td} num whitespace-nowrap text-right`}>
+                      {f.creditLimit ? rs(f.creditLimit) : null}
+                      {f.tally?.creditLimit ? <div className="text-xs text-muted-foreground">{rs(Math.abs(f.tally.creditLimit))} in Tally</div> : null}
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>{shown(f.tally?.creditDays)}</td>
+                    <td className={`${td} num whitespace-nowrap text-right`}>{f.tally && f.tally.balance ? <>{rs(Math.abs(f.tally.balance))}<div className="text-xs text-muted-foreground">{f.tally.balance > 0 ? "they owe" : "in credit"}</div></> : null}</td>
+                    <td className={`${td} font-mono text-xs`}>{shown(f.gstin) ?? shown(f.tally?.gstin)}</td>
+                    <td className={`${td} font-mono text-xs`}>{shown(f.pan) ?? shown(f.tally?.pan)}</td>
+                    <td className={`${td} font-mono text-xs`}>{shown(f.licenceNo)}</td>
+                    <td className={`${td} min-w-64`}>
+                      {f.tally ? (
+                        <>
+                          <div className="font-medium">{f.tally.mailingName && f.tally.mailingName !== f.tally.ledger ? f.tally.mailingName : f.tally.ledger}</div>
+                          {f.tally.mailingName && f.tally.mailingName !== f.tally.ledger ? <div className="text-xs text-muted-foreground">Ledger: {f.tally.ledger}</div> : null}
+                          {shown(f.tally.address) ? <div className="text-xs">{f.tally.address}</div> : null}
+                          <div className="text-xs text-muted-foreground">{[f.tally.state, f.tally.pincode, f.tally.gstin ? `GSTIN ${f.tally.gstin}` : null, f.tally.mobile ?? f.tally.phone].filter((x) => shown(x)).join(" · ")}</div>
+                        </>
+                      ) : shown(f.tallyName) ? <span className="text-muted-foreground">{f.tallyName} (not in Tally)</span> : null}
+                    </td>
+                    <td className={td}>{f.appLogin ? "Yes" : null}</td>
                     <td className={`${td} num text-right`}>{f.orders || null}</td>
                     <td className={`${td} whitespace-nowrap`}>{day(f.lastOrder)}</td>
                     <td className={`${td} num text-right`}>{f.value90 ? rs(f.value90) : null}</td>
@@ -162,7 +193,7 @@ export default async function CustomerListPage({ params, searchParams }: { param
                     {canAdd ? <td className={td}><RowActions slug="distribution" id={f.uid} noun="customer" label={f.name} on={f.active} editHref={`/customers/firm/${f.uid}/edit`} noDelete /></td> : null}
                   </tr>
                 ))}
-                {firms.length === 0 ? <tr><td colSpan={canAdd ? 21 : 20} className="px-3 py-10 text-center text-muted-foreground">{narrowed || type ? "No customer matches." : `No ${info.label.toLowerCase()} yet.`}</td></tr> : null}
+                {firms.length === 0 ? <tr><td colSpan={COLUMNS(info.one).length + (canAdd ? 1 : 0)} className="px-3 py-10 text-center text-muted-foreground">{narrowed || type ? "No customer matches." : `No ${info.label.toLowerCase()} yet.`}</td></tr> : null}
               </tbody>
             </table>
         </div>
