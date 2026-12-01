@@ -1,4 +1,5 @@
 import "server-only";
+import { IS_SALES } from "@/lib/salesforce/targets";
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { one, query } from "@/lib/db";
@@ -162,7 +163,15 @@ export async function verifyEmployee(
     return signIn(login, device);
   }
 
-  // not an employee on file yet
+  // not an employee on file yet. A sales-team number never becomes an employee sign-up: the office adds the sales team.
+  const salesNumber = await one(
+    `select 1 from dist_login where kind = 'salesman' and phone = $1
+     union all
+     select 1 from fp_staff s where right(regexp_replace(coalesce(s.phone, ''), '\\D', '', 'g'), 10) = $1 and ${IS_SALES("s")}
+     limit 1`,
+    [phone],
+  );
+  if (salesNumber) return fail("This number belongs to the Sales team. Sales team accounts are added by the office - sign in under Sales team, or ask your manager.");
   const name = (signup?.name ?? "").trim().slice(0, 80);
   if (!name) return fail("This number is not registered. Create an account with your name, and HR will approve it.");
   const email = (signup?.email ?? "").trim().slice(0, 120);

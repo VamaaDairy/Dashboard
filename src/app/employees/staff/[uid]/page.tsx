@@ -12,10 +12,14 @@ import { atLeast, levelFor } from "@/lib/access";
 import { one } from "@/lib/db";
 import { employeeProfile, listDepartments, unlinkedUsers, wingLabel } from "@/lib/employees";
 import { employeeExtras, employeeMore, type OrderLine } from "@/lib/profiles";
+import { isSales } from "@/lib/salesforce/targets";
+import { beatsOf } from "@/lib/salesforce/profile";
+import { Designation } from "@/components/salesforce/parts";
+import { SalesTab } from "./sales-tab";
 
 export const dynamic = "force-dynamic";
 
-const TABS = ["overview", "team", "customers", "hr", "access", "activity"] as const;
+const TABS = ["sales", "overview", "team", "customers", "hr", "access", "activity"] as const;
 type Tab = (typeof TABS)[number];
 const time = (d: Date | string) => new Date(d).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 
@@ -23,12 +27,16 @@ const time = (d: Date | string) => new Date(d).toLocaleTimeString("en-IN", { tim
  * One employee, laid out like a detail page: header and key numbers, then activity in tabs (overview, team,
  * customers and sales, logins and access, history) beside a column with their personal and job details.
  */
-export default async function EmployeeProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function EmployeeProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; date?: string; retailers?: string }> }) {
   const { uid } = await params;
   const sp = await searchParams;
-  const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
   const e = await employeeProfile(uid);
   if (!e) notFound();
+  // sales-team people open on their Sales view: activity, target, the day on the map
+  const sales = await isSales(uid);
+  const asked = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : null;
+  const tab: Tab = asked === "sales" && !sales ? "overview" : asked ?? (sales ? "sales" : "overview");
+  const beats = sales ? await beatsOf(uid) : [];
   const me = await userFromToken((await cookies()).get("session")?.value);
   const canEdit = !!me && atLeast(levelFor(me, "employees"), "edit");
   const isOwner = me?.role === "owner";
@@ -48,6 +56,7 @@ export default async function EmployeeProfilePage({ params, searchParams }: { pa
   const main = (
     <>
       <Tabs base={base} on={tab} tabs={[
+        ...(sales ? [{ key: "sales", label: "Sales" }] : []),
         { key: "overview", label: "Overview" },
         { key: "team", label: "Team", count: x.team.total },
         { key: "customers", label: "Customers & sales", count: x.customers.total },
@@ -55,6 +64,8 @@ export default async function EmployeeProfilePage({ params, searchParams }: { pa
         { key: "access", label: "Logins & access", count: logins },
         { key: "activity", label: "Activity", count: x.history.length + (isOwner ? more.dashboardActions.total : 0) },
       ]} />
+
+      {tab === "sales" ? <SalesTab uid={e.uid} base={base} date={sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : null} retailers={sp.retailers === "1"} /> : null}
 
       {tab === "overview" ? (
         <>
@@ -283,8 +294,8 @@ export default async function EmployeeProfilePage({ params, searchParams }: { pa
           back={{ href: `/employees/${e.wing ?? "unset"}`, label: `Employee Master · ${wingLabel(e.wing)}` }}
           name={e.name}
           photo={e.hasPhoto ? `/api/employees/photo/${e.uid}` : null}
-          tags={<><Tag strong>{e.active ? "Active" : "Left"}</Tag><Tag>{wingLabel(e.wing)}</Tag></>}
-          line={[e.designation, e.department, e.code, e.phone]}
+          tags={<>{e.designation ? <Designation>{e.designation}</Designation> : null}<Tag strong>{e.active ? "Active" : "Left"}</Tag><Tag>{wingLabel(e.wing)}</Tag>{sales ? <Tag>Sales team</Tag> : null}</>}
+          line={[e.department, e.manager ? `Reports to ${e.manager}` : null, beats.length ? `Beats: ${beats.map((b) => b.name).join(", ")}` : null, e.code, e.phone]}
           actions={<>
             {isOwner ? <Link href="/hierarchy" className={buttonVariants({ variant: "outline" })}>Hierarchy</Link> : null}
             <Link href={`/employees/staff/${e.uid}/edit`} className={buttonVariants({ variant: "outline" })}>Edit</Link>

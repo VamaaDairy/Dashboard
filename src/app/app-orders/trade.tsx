@@ -35,10 +35,11 @@ async function canDecide() {
   return !!me && (atLeast(levelFor(me, "apporders"), "edit") || atLeast(levelFor(me, "fp.portalOrder"), "edit"));
 }
 
-export async function TradeListPage({ kind, searchParams }: { kind: TradeKind; searchParams: Promise<{ status?: string; q?: string; date?: string; by?: string }> }) {
-  const { status, q, date, by: rawBy } = await searchParams;
+export async function TradeListPage({ kind, searchParams }: { kind: TradeKind; searchParams: Promise<{ status?: string; q?: string; date?: string; by?: string; placed?: string; officer?: string }> }) {
+  const { status, q, date, by: rawBy, placed: rawPlaced, officer } = await searchParams;
   const by = rawBy === "order" ? "order" : "delivery";
-  const [orders, statuses, decide] = await Promise.all([listTradeOrders(kind, { status, q, date, by }), tradeStatuses(kind), canDecide()]);
+  const placed = rawPlaced === "officer" || rawPlaced === "party" || rawPlaced === "office" ? rawPlaced : undefined;
+  const [orders, statuses, decide] = await Promise.all([listTradeOrders(kind, { status, q, date, by, placedBy: placed, officer }), tradeStatuses(kind), canDecide()]);
   // where each order is on its road: Pending -> Confirmed -> Dispatched -> Out for delivery -> Delivered
   const road = await trackingOf(orders.map((o) => o.uid));
   // direct app orders (the buyer's own sign-in) that are still pending can be ticked and confirmed together
@@ -65,6 +66,13 @@ export async function TradeListPage({ kind, searchParams }: { kind: TradeKind; s
               <option value="order">Order date</option>
             </select>
             <input type="date" name="date" defaultValue={date} className="h-8 rounded-md border border-border bg-background px-2" />
+            <select name="placed" defaultValue={placed ?? ""} aria-label="Placed by" className="h-8 rounded-md border border-border bg-background px-1.5 text-muted-foreground">
+              <option value="">Placed by anyone</option>
+              <option value="officer">Placed by a sales officer</option>
+              <option value="party">Placed in the {kind === "retailers" ? "retailer's" : "distributor's"} own app</option>
+              <option value="office">Placed by the office</option>
+            </select>
+            {officer ? <input type="hidden" name="officer" value={officer} /> : null}
             {status ? <input type="hidden" name="status" value={status} /> : null}
             {q ? <input type="hidden" name="q" value={q} /> : null}
             <button className="h-8 rounded-md border border-border px-2 hover:bg-muted">Show</button>
@@ -83,7 +91,7 @@ export async function TradeListPage({ kind, searchParams }: { kind: TradeKind; s
           <table className="w-full text-sm">
             <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
               <tr>
-                {["", "Order", "Placed", "Delivery", t.buyer, kind === "retailers" ? "Served by" : "Managed by", "Route", "Location", "GSTIN", "Placed by", "Items", "Value", "Status", ""].map((h, i) => (
+                {["", "Order", "Placed", "Delivery", t.buyer, kind === "retailers" ? "Served by" : "Managed by", "Route", "Location", "GSTIN", "Placed by", "Sales officer", "Items", "Value", "Status", ""].map((h, i) => (
                   <th key={i} className={`whitespace-nowrap px-3 py-2 font-semibold ${h === "Items" || h === "Value" ? "text-right" : ""}`}>{h}</th>
                 ))}
               </tr>
@@ -108,6 +116,7 @@ export async function TradeListPage({ kind, searchParams }: { kind: TradeKind; s
                   <td className="px-3 py-2 text-muted-foreground">{[o.city, o.state].filter(Boolean).join(", ") || "-"}</td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{o.gstin || <span className="text-muted-foreground">-</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2">{placedVia(o)}</td>
+                  <td className="whitespace-nowrap px-3 py-2">{o.salesOfficer ? <Link href={`/employees/staff/${o.salesOfficerUid}`} className="hover:underline">{o.salesOfficer}</Link> : <span className="text-muted-foreground">Not set</span>}</td>
                   <td className="num whitespace-nowrap px-3 py-2 text-right">{o.items}<div className="text-xs text-muted-foreground">{qty(o.qty)} units</div></td>
                   <td className="num whitespace-nowrap px-3 py-2 text-right font-medium">{rupees(o.total)}</td>
                   <td className="px-3 py-2"><StepPill step={road.get(o.uid)?.step ?? "placed"} />{o.reason ? <div className="mt-1 max-w-48 text-xs text-muted-foreground">{o.reason}</div> : null}</td>
@@ -115,7 +124,7 @@ export async function TradeListPage({ kind, searchParams }: { kind: TradeKind; s
                 </tr>
               ))}
               {orders.length === 0 ? (
-                <tr><td colSpan={14} className="px-3 py-10 text-center text-muted-foreground">{q || status ? "No orders match." : `No ${t.one.toLowerCase()} orders from the app yet.`}</td></tr>
+                <tr><td colSpan={15} className="px-3 py-10 text-center text-muted-foreground">{q || status ? "No orders match." : `No ${t.one.toLowerCase()} orders from the app yet.`}</td></tr>
               ) : null}
             </tbody>
           </table>

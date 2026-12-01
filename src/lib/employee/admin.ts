@@ -1,4 +1,5 @@
 import "server-only";
+import { IS_SALES } from "@/lib/salesforce/targets";
 import { one, query, tx } from "@/lib/db";
 import { notifyStaff, pushToRole } from "@/lib/push";
 import type { PayLine } from "@/lib/employee";
@@ -58,6 +59,9 @@ export async function approveSignup(id: number, staffUid: string): Promise<strin
   return tx(async (c) => {
     const g = (await c.query<{ phone: string }>(`select phone from emp_signup where id = $1 and status = 'pending' for update`, [id])).rows[0];
     if (!g) return "This request was already handled.";
+    // the sales team gets its logins from Salesforce > Sales team, never through an employee sign-up
+    const sales = (await c.query(`select 1 from fp_staff s where s.uid = $1 and ${IS_SALES("s")}`, [staffUid])).rows[0];
+    if (sales) return "This person is in the Sales team. Sales team logins are given from Salesforce, not through an employee sign-up.";
     const taken = (await c.query(`select 1 from emp_login where phone = $1 and staff_uid <> $2`, [g.phone, staffUid])).rows[0];
     if (taken) return "This number already belongs to another employee's login.";
     // an existing login moves to this number: every phone signed in to it is signed out
