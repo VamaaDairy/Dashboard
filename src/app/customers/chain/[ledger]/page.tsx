@@ -92,7 +92,7 @@ export default async function ChainPage({ params, searchParams }: {
             </Card>
           ) : null}
           <Card title="Where the stores are" note={`${pins.length} of ${active.length} stores have a map pin`}>
-            <div className="overflow-hidden rounded-lg border border-border"><TeamMap pins={pins} /></div>
+            <div className="overflow-hidden rounded-lg border border-border"><TeamMap pins={pins} places /></div>
           </Card>
         </>
       ) : null}

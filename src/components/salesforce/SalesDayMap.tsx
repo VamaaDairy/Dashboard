@@ -26,7 +26,7 @@ export function SalesDayMap({ track, pins, punchIn, punchOut, planned = [], heig
   const path = useMemo<LngLat[][]>(() => (track.length ? [track.map((p) => [p.lng, p.lat] as LngLat)] : []), [track]);
   const plan = useMemo<LngLat[] | null>(() => (planned.length > 1 ? planned.map((p) => [p.lng, p.lat] as LngLat) : null), [planned]);
   const markers = useMemo<MapMarker[]>(() => [
-    ...pins.map((p) => ({ lat: p.lat, lng: p.lng, color: STATE_COLOUR[p.state], label: p.state === "not_visited" ? "" : p.name, popup: `${p.name} · ${p.note}` })),
+    ...pins.map((p) => ({ lat: p.lat, lng: p.lng, color: STATE_COLOUR[p.state], label: p.state === "not_visited" ? "" : p.name, popup: `${p.name} · ${p.note}`, shape: "place" as const })),
     ...(punchIn ? [{ lat: punchIn.lat, lng: punchIn.lng, color: "#111827", label: `Punched in ${punchIn.time}`, popup: `Punched in at ${punchIn.time}` }] : []),
     ...(punchOut ? [{ lat: punchOut.lat, lng: punchOut.lng, color: "#111827", label: `Punched out ${punchOut.time}`, popup: `Punched out at ${punchOut.time}` }] : []),
   ], [pins, punchIn, punchOut]);
