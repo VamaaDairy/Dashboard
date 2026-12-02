@@ -4,6 +4,11 @@ import { trail, type TrailPoint } from "@/lib/employee/admin";
 import { walkedOn } from "@/lib/salesforce";
 import { IS_SALES } from "@/lib/salesforce/targets";
 
+/** The kinds of customer an officer looks after, by channel. Only DB and SS are distributors. */
+export type PartyKind = "distributor" | "retailer" | "parlour" | "institution" | "mfs" | "other";
+const KIND_SQL = `case upper(coalesce(ch.channel_code, '')) when 'DB' then 'distributor' when 'SS' then 'distributor' when 'RT' then 'retailer'
+  when 'PT' then 'parlour' when 'IT' then 'institution' when 'MFS' then 'mfs' else 'other' end`;
+
 // ---------------------------------------------------------------- the planned route
 
 export interface PlannedStop { uid: string; name: string; beat: string; lat: number; lng: number; visited: boolean }
@@ -81,9 +86,9 @@ export async function teamDay(date: string): Promise<TeamDayRow[]> {
             (select count(*)::int from sf_visit v where v.staff_uid = s.uid and v.work_date = $1) as visits,
             (select count(*)::int from sf_visit v where v.staff_uid = s.uid and v.work_date = $1 and v.verified) as verified,
             (select count(distinct v.firm_uid)::int from sf_visit v join fp_firm f on f.uid = v.firm_uid left join fp_channel ch on ch.uid = f.channel_uid
-              where v.staff_uid = s.uid and v.work_date = $1 and f.sales_contact_uid = s.uid and coalesce(upper(ch.channel_code), '') <> 'RT') as "distributorsVisited",
+              where v.staff_uid = s.uid and v.work_date = $1 and f.sales_contact_uid = s.uid and upper(ch.channel_code) in ('DB', 'SS')) as "distributorsVisited",
             (select count(*)::int from fp_firm f left join fp_channel ch on ch.uid = f.channel_uid
-              where f.sales_contact_uid = s.uid and f.active = 1 and coalesce(upper(ch.channel_code), '') <> 'RT') as distributors,
+              where f.sales_contact_uid = s.uid and f.active = 1 and upper(ch.channel_code) in ('DB', 'SS')) as distributors,
             (select count(*)::int from fp_booking_order b where b.app_kind = 'salesman' and b.staff_uid = s.uid
                and (b.booking_time at time zone 'Asia/Kolkata')::date = $1 and lower(coalesce(b.status, '')) not in ('cancelled', 'rejected')) as orders,
             (select coalesce(sum(b.total_cost), 0)::float from fp_booking_order b where b.app_kind = 'salesman' and b.staff_uid = s.uid
@@ -125,6 +130,8 @@ export interface DayParty {
   name: string;
   code: string | null;
   retail: boolean;
+  /** what kind of customer: distributor (DB / SS), retailer, parlour (PT), institution, MFS store, or other */
+  kind: PartyKind;
   /** the distributor above a retailer */
   parent: string | null;
   area: string | null;
@@ -166,8 +173,8 @@ export async function salesDay(staffUid: string, date: string | null, withRetail
     trail(staffUid, day),
     one<{ started_at: string; start_lat: number | null; start_lng: number | null; ended_at: string | null; end_lat: number | null; end_lng: number | null }>(
       `select started_at, start_lat, start_lng, ended_at, end_lat, end_lng from sf_day where staff_uid = $1 and work_date = $2`, [staffUid, day]),
-    query<{ uid: string; name: string; code: string | null; retail: boolean; parent: string | null; area: string | null; lat: number | null; lng: number | null }>(
-      `select f.uid, f.name, f.firm_code as code, coalesce(upper(ch.channel_code) = 'RT', false) as retail, p.name as parent,
+    query<{ uid: string; name: string; code: string | null; retail: boolean; kind: PartyKind; parent: string | null; area: string | null; lat: number | null; lng: number | null }>(
+      `select f.uid, f.name, f.firm_code as code, coalesce(upper(ch.channel_code) = 'RT', false) as retail, ${KIND_SQL} as kind, p.name as parent,
               coalesce(nullif(f.place, ''), f.city) as area, nullif(f.latitude, 0)::float as lat, nullif(f.longitude, 0)::float as lng
          from fp_firm f left join fp_channel ch on ch.uid = f.channel_uid left join fp_firm p on p.uid = f.parent_firm_uid
         where f.sales_contact_uid = $1 and f.active = 1 and ($2 or coalesce(upper(ch.channel_code), '') <> 'RT')
