@@ -82,7 +82,7 @@ export default async function LoadSheetPage({ searchParams }: { searchParams: Pr
           </p>
           {waiting > 0 ? (
             <p className="mt-1 text-sm font-semibold print:hidden">
-              {waiting} confirmed {waiting === 1 ? "order is" : "orders are"} not on a trip yet and not counted here.{" "}
+              {waiting} sent {waiting === 1 ? "order is" : "orders are"} not on a trip yet and not counted here.{" "}
               <Link href={`/app-orders/dispatch?date=${date}`} className="underline underline-offset-2">Plan trips</Link>
             </p>
           ) : null}
