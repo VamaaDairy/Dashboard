@@ -6,7 +6,7 @@ import * as maplibregl from "maplibre-gl";
 import "@/lib/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { LngLat } from "@/lib/shop/track";
-import { AMBER, GREEN, GREY, NAVY, type MapMarker } from "./route-colors";
+import { AMBER, GREEN, GREY, NAVY, placePin, type MapMarker } from "./route-colors";
 
 const line = (paths: LngLat[][]): GeoJSON.FeatureCollection => ({
   type: "FeatureCollection",
@@ -117,7 +117,9 @@ export function RouteMap({ track, highlight = [], off = [], planned, markers, li
     pins.current.forEach((p) => p.remove());
     pins.current = markers.map((k) => {
       // a plain marker sits on its dot (10 px from the left edge), with the name to the right
-      const mk = (plain ? new maplibregl.Marker({ element: dot(k.color, k.label), anchor: "left", offset: [-10, 0] }) : new maplibregl.Marker({ element: pin(k.color, k.label) })).setLngLat([k.lng, k.lat]);
+      // a customer (distributor, retailer, store) is a location pin whose tip is the point (13 px from its left edge)
+      const mk = (k.shape === "place" ? new maplibregl.Marker({ element: placePin(k.color, k.label), anchor: "bottom-left", offset: [-13, 0] })
+        : plain ? new maplibregl.Marker({ element: dot(k.color, k.label), anchor: "left", offset: [-10, 0] }) : new maplibregl.Marker({ element: pin(k.color, k.label) })).setLngLat([k.lng, k.lat]);
       if (k.popup) mk.setPopup(new maplibregl.Popup({ offset: 14 }).setText(k.popup));
       return mk.addTo(m);
     });

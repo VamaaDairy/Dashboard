@@ -275,7 +275,8 @@ function PlanMap({ plant, waiting, trips, picked, order, toggle, colourOf, path,
       const popup = `${o.buyer} · #${o.orderId} · ${o.route} · ${num(o.qty)} pcs · ${inr(o.total)}${canEdit ? (n ? " · click to take it off the new trip" : " · click to add it to the new trip") : ""}`;
       out.push(n
         ? { id: `o${o.uid}`, lat: o.lat, lng: o.lng, kind: "num", label: String(n), color: NAVY, top: true, popup }
-        : { id: `o${o.uid}`, lat: o.lat, lng: o.lng, kind: "dot", color: colourOf(o.route), label: waiting.length <= 40 ? o.buyer : undefined, popup });
+        // a waiting party (distributor / retailer) is a location pin in its route's colour
+        : { id: `o${o.uid}`, lat: o.lat, lng: o.lng, kind: "pin", color: colourOf(o.route), label: waiting.length <= 40 ? o.buyer : undefined, popup });
     }
     return out;
   }, [plant, waiting, trips, picked, order, colourOf, canEdit]);
