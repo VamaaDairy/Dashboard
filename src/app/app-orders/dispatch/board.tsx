@@ -137,7 +137,7 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
           {!routes.length ? (
             <div className="rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
               <PackageCheck className="mx-auto mb-2 size-6" />
-              {orders.length ? "Every confirmed order is on a trip." : "No confirmed orders for this day yet. Confirm them on the Orders page first."}
+              {orders.length ? "Every order MIS has sent is on a trip." : "MIS has not sent any orders for this day yet. They send them from the Route sheet."}
             </div>
           ) : view === "map" ? (
             <PlanMap plant={plant} waiting={waiting} trips={trips} picked={picked} order={road?.order ?? null} toggle={toggle} colourOf={colourOf} path={road?.path ?? null} canEdit={canEdit} />

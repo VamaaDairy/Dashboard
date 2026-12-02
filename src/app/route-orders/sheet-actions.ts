@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
 import { confirmOrders, removeProductFromOrders, setLineFromSheet, type Actor } from "@/lib/orders/direct";
+import { sendDay } from "@/lib/route-orders/handover";
 
 /** The route sheet's own changes: a quantity, confirming rows, taking a product off a day's orders. */
 
@@ -52,4 +53,13 @@ export async function removeProductAction(uids: string[], sku: string, reason?: 
   const r = await removeProductFromOrders(list, sku, who, typeof reason === "string" ? reason : null);
   refresh();
   return { ok: true as const, ...r };
+}
+
+/** MIS sends the delivery day's confirmed orders to Logistics; from then on they are fixed. */
+export async function sendDayAction(date: string) {
+  const me = await userFromToken((await cookies()).get("session")?.value);
+  if (!me || !atLeast(levelFor(me, "routeorders"), "edit")) return { ok: false as const, error: "Only MIS (edit on the route sheet) can send orders to Logistics." };
+  const r = await sendDay(String(date ?? ""), me.name || me.email);
+  refresh();
+  return r;
 }

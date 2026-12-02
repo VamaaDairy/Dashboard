@@ -268,15 +268,16 @@ const WORKING: NavSection[] = [
         label: "Delivery",
         items: [
           {
-            href: "/route-orders", key: "routeorders", label: "Route orders", icon: Route,
+            // the orders MIS has sent from its route and demand sheets (MIS -> Orders): fixed, read-only here
+            href: "/route-orders/fixed", key: "routeorders.fixed", label: "Route orders", icon: Route,
             children: [
-              { href: "/route-orders", key: "routeorders", label: "Route sheet", exact: true },
-              { href: "/route-orders/products", key: "routeorders", label: "Demand sheet" },
+              { href: "/route-orders/fixed", key: "routeorders.fixed", label: "Fixed orders", exact: true },
+              { href: "/route-orders/fixed/demand", key: "routeorders.fixed", label: "Fixed demand" },
               { href: "/route-orders/billing", key: "routeorders.billing", label: "Billing" },
               { href: "/route-orders/masters", key: "routeorders.masters", label: "Customers & products" },
             ],
           },
-          // after the route sheet confirms them: the orders go on trips, and the trips run in the Delivery app
+          // after MIS sends them: the fixed orders go on trips, and the trips run in the Delivery app
           // (the same pages as Distributor & Retail -> App orders -> Dispatch)
           {
             href: "/app-orders/dispatch", key: "apporders", label: "Dispatch", icon: Waypoints,

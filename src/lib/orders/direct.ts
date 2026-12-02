@@ -1,4 +1,5 @@
 import "server-only";
+import { isSent, SENT_NOTE } from "@/lib/route-orders/handover";
 import type { PoolClient } from "pg";
 import { one, query, tx } from "@/lib/db";
 import { firmPrices, priceDistLines, withUnits, type DistLogin } from "@/lib/distributor";
@@ -217,6 +218,7 @@ export async function editOrder(
   const r = await tx(async (c): Promise<DeskResult & { changes?: LineChange[] }> => {
     const o = (await c.query<{ order_id: number; status: string }>(`select order_id, status from fp_booking_order where uid = $1 for update`, [uid])).rows[0];
     if (!o) return { ok: false, error: "That order no longer exists." };
+    if (await isSent(uid, c)) return { ok: false, error: `Order ${o.order_id}: ${SENT_NOTE}` };
     if (!isPending(o.status)) return { ok: false, error: `Order ${o.order_id} is ${o.status.toLowerCase()}; only a pending order can be changed.` };
 
     const before = await orderLines(c, uid);
@@ -315,6 +317,7 @@ export async function reopenOrder(uid: string, who: Actor, reason: string): Prom
     )).rows[0];
     if (!o) return { ok: false, error: "That order no longer exists." };
     if (o.status !== CONFIRMED) return { ok: false, error: `Order ${o.order_id} is ${o.status.toLowerCase()}; only a confirmed order can be reopened.` };
+    if (await isSent(uid, c)) return { ok: false, error: `Order ${o.order_id}: ${SENT_NOTE}` };
     if (o.billed) return { ok: false, error: `Order ${o.order_id} is already billed. Cancel its bill in Route orders first.` };
     if ((await c.query(`select 1 from dist_trip_stop where order_uid = $1`, [uid])).rows.length) {
       return { ok: false, error: `Order ${o.order_id} is on a trip. Take it off the trip on the Dispatch page first.` };
@@ -394,7 +397,7 @@ async function appOrder(login: DistLogin, orderId: number) {
     [orderId, mine.arg],
   );
   if (!o) return null;
-  return { ...o, open: isPending(o.status) && cutoffFor(o.d).getTime() > Date.now() };
+  return { ...o, open: isPending(o.status) && cutoffFor(o.d).getTime() > Date.now() && !(await isSent(o.uid)) };
 }
 
 const buyer = (login: DistLogin): Actor => ({ name: `${login.name} (${login.kind})`, kind: "app" });
@@ -432,15 +435,17 @@ export async function setLineFromSheet(uid: string, sku: string, qty: number, wh
   const why = reason?.trim().slice(0, 200) || null;
   if (!/^[0-9a-f-]{36}$/i.test(uid)) return { ok: false, error: "That order no longer exists." };
   if (!Number.isInteger(qty) || qty < 0 || qty > MAX_DESK_QTY) return { ok: false, error: "Check the quantity." };
-  const o = await one<{ orderId: number; status: string; billed: boolean; trip: boolean }>(
+  const o = await one<{ orderId: number; status: string; billed: boolean; trip: boolean; sent: boolean }>(
     `select b.order_id as "orderId", b.status,
             exists (select 1 from route_order_bill_order x where x.order_uid = b.uid) as billed,
-            exists (select 1 from dist_trip_stop t where t.order_uid = b.uid) as trip
+            exists (select 1 from dist_trip_stop t where t.order_uid = b.uid) as trip,
+            exists (select 1 from route_order_sent s where s.order_uid = b.uid) as sent
        from fp_booking_order b where b.uid = $1`,
     [uid],
   );
   if (!o) return { ok: false, error: "That order no longer exists." };
   if (/^(cancel|reject)/i.test(o.status)) return { ok: false, error: `Order ${o.orderId} is cancelled.` };
+  if (o.sent) return { ok: false, error: `Order ${o.orderId}: ${SENT_NOTE}` };
   if (o.billed) return { ok: false, error: `Order ${o.orderId} is billed. Cancel its bill first.` };
   if (o.trip) return { ok: false, error: `Order ${o.orderId} is on a trip. Take it off the trip on the Dispatch page first.` };
 

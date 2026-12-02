@@ -88,7 +88,10 @@ export interface DispatchOrder {
   deliveryDate: string;
 }
 
-/** The confirmed trade orders for [date] from active customers, with the trip each is on. */
+/**
+ * The trade orders for [date] that MIS has sent to Logistics (fixed), from active customers, with the trip each is on.
+ * Orders already on a trip from before sending existed stay listed.
+ */
 export async function dispatchOrders(date: string): Promise<DispatchOrder[]> {
   return query<DispatchOrder>(
     `select b.uid, b.order_id as "orderId", f.name as buyer, f.firm_code as "buyerCode", f.phone, f.address, f.city,
@@ -100,6 +103,7 @@ export async function dispatchOrders(date: string): Promise<DispatchOrder[]> {
        ${ROUTE_JOIN}
        left join dist_trip_stop s on s.order_uid = b.uid
       where ${TRADE} and ${DELIVERY} = $1::date and lower(b.status) = 'confirmed' and f.active = 1
+        and (s.trip_id is not null or exists (select 1 from route_order_sent rs where rs.order_uid = b.uid))
       order by ${ROUTE_NAME}, f.name, b.order_id`,
     [date],
   );
@@ -217,12 +221,13 @@ async function event(c: PoolClient, uid: string, action: string, actor: string, 
 }
 
 
-/** Checks the orders can go on a trip: confirmed trade orders, not on another trip. */
+/** Checks the orders can go on a trip: confirmed trade orders MIS has sent to Logistics, not on another trip. */
 async function checkOrders(c: PoolClient, uids: string[], tripId: number | null): Promise<string | null> {
   if (!uids.length) return "Pick at least one order.";
   if (uids.length > 200) return "At most 200 orders on one trip.";
-  const rows = (await c.query<{ uid: string; status: string; trip: number | null; orderId: number }>(
-    `select b.uid, b.status, s.trip_id as trip, b.order_id as "orderId"
+  const rows = (await c.query<{ uid: string; status: string; trip: number | null; orderId: number; sent: boolean }>(
+    `select b.uid, b.status, s.trip_id as trip, b.order_id as "orderId",
+            exists (select 1 from route_order_sent rs where rs.order_uid = b.uid) as sent
        from fp_booking_order b left join dist_trip_stop s on s.order_uid = b.uid
       where b.uid = any($1::uuid[]) and ${TRADE}`,
     [uids],
@@ -230,6 +235,9 @@ async function checkOrders(c: PoolClient, uids: string[], tripId: number | null)
   if (rows.length !== new Set(uids).size) return "Some of these orders no longer exist.";
   const bad = rows.find((r) => r.status.toLowerCase() !== "confirmed");
   if (bad) return `Order ${bad.orderId} is ${bad.status.toLowerCase()}, not confirmed.`;
+  // a stop already on this trip (from before sending existed) may stay
+  const unsent = rows.find((r) => !r.sent && !(tripId !== null && r.trip === tripId));
+  if (unsent) return `Order ${unsent.orderId} has not been sent to Logistics by MIS yet.`;
   const taken = rows.find((r) => r.trip !== null && r.trip !== tripId);
   if (taken) return `Order ${taken.orderId} is already on trip ${taken.trip}.`;
   return null;

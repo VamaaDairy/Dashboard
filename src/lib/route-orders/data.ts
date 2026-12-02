@@ -35,6 +35,8 @@ export interface DayLine extends BillInputLine {
   deliveryDate: string;
   /** on a trip on the Dispatch page: no longer changed from the sheet */
   onTrip: boolean;
+  /** MIS has sent it to Logistics: fixed, nobody changes it */
+  sent: boolean;
 }
 
 /** Which of an order's two dates a day's sheet goes by. */
@@ -62,6 +64,7 @@ export async function dayLines(date: string, by: DateBy = "delivery"): Promise<D
     `select b.uid as "orderUid", b.order_id as "orderId", b.status, f.uid as "firmUid", f.name as "firmName",
             to_char(${ORDER_DAY}, 'YYYY-MM-DD') as "orderDate", to_char(${DELIVERY_DAY}, 'YYYY-MM-DD') as "deliveryDate",
             exists (select 1 from dist_trip_stop ts where ts.order_uid = b.uid) as "onTrip",
+            exists (select 1 from route_order_sent rs where rs.order_uid = b.uid) as sent,
             (b.app_kind = 'retailer' or coalesce(ch.channel_code, '') = 'RT') as retail,
             -- the company's channel is CMP (level 1); CO kept for older data
             (sup.uid is null or coalesce(sc.channel_code, '') in ('CMP', 'CO') or coalesce(sc.level, 9) <= 1) as ours,

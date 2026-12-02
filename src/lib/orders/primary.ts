@@ -1,6 +1,7 @@
 import "server-only";
 import { one, tx } from "@/lib/db";
 import { syncOrderLedger } from "@/lib/books";
+import { isSent, SENT_NOTE } from "@/lib/route-orders/handover";
 
 export type Decision = "confirm" | "cancel";
 export type DecisionResult = { ok: true; status: string } | { ok: false; error: string };
@@ -25,6 +26,7 @@ export async function decideOrder(uid: string, action: Decision, who: string, re
     );
     const o = rows[0];
     if (!o) return { ok: false, error: "That order no longer exists." };
+    if (await isSent(uid, c)) return { ok: false, error: `Order ${o.order_id}: ${SENT_NOTE}` };
     if (o.status.toLowerCase() !== "pending") return { ok: false, error: `Order ${o.order_id} is already ${o.status.toLowerCase()}.` };
 
     const status = action === "confirm" ? CONFIRMED : CANCELLED;

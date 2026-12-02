@@ -32,8 +32,10 @@ export function Chip({ href, on, children }: { href: string; on: boolean; childr
 }
 
 /** The date, who's buying, and confirmed-only. All of them stay in the URL. */
-export function DayFilters({ base, date, buyer, route, confirmed, distributorsOnly = false, by = "delivery", extra = {} }: {
+export function DayFilters({ base, date, buyer, route, confirmed, distributorsOnly = false, by = "delivery", extra = {}, fixed = false }: {
   base: string; date: string; buyer: string; route?: string; confirmed: boolean;
+  /** Logistics' view of sent orders: always the delivery date, and everything on it is confirmed */
+  fixed?: boolean;
   /** which of the order's two dates the day is: the delivery date (default) or the order date */
   by?: "delivery" | "order";
   /** other query values the page keeps (e.g. its column choice) */
@@ -51,10 +53,10 @@ export function DayFilters({ base, date, buyer, route, confirmed, distributorsOn
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <form action={base} className="flex items-center gap-2">
-          <span className="inline-flex rounded-lg border border-input p-0.5 text-xs font-semibold">
+          {fixed ? <span className="text-xs font-semibold text-muted-foreground">Delivery date</span> : <span className="inline-flex rounded-lg border border-input p-0.5 text-xs font-semibold">
             <Link href={href({ by: undefined })} className={cn("rounded-md px-2 py-1", by === "delivery" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>Delivery date</Link>
             <Link href={href({ by: "order" })} className={cn("rounded-md px-2 py-1", by === "order" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>Order date</Link>
-          </span>
+          </span>}
           <input key={date} type="date" name="date" defaultValue={date} aria-label={by === "order" ? "Order date" : "Delivery date"} className="h-9 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-primary" />
           {by === "order" ? <input type="hidden" name="by" value="order" /> : null}
           {Object.entries(extra).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
@@ -63,7 +65,7 @@ export function DayFilters({ base, date, buyer, route, confirmed, distributorsOn
           {confirmed ? <input type="hidden" name="confirmed" value="1" /> : null}
           <button className="h-9 rounded-lg border border-border px-3 text-sm hover:bg-muted">Show</button>
         </form>
-        <Chip href={href({ confirmed: confirmed ? undefined : "1" })} on={confirmed}>Confirmed only</Chip>
+        {fixed ? null : <Chip href={href({ confirmed: confirmed ? undefined : "1" })} on={confirmed}>Confirmed only</Chip>}
       </div>
       <div className="flex flex-wrap gap-1.5">
         {BUYERS.filter((b) => !distributorsOnly || (b.value !== "retailers" && b.value !== "distributors")).map((b) => <Chip key={b.value} href={href({ buyer: b.value })} on={buyer === b.value}>{b.label}</Chip>)}

@@ -31,6 +31,8 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     check(JSON.stringify(await step()) === '["placed","placed"]', `placed: ${await step()}`);
     await confirmOrders(uids, { name: "test", kind: "office" });
     check(JSON.stringify(await step()) === '["confirmed","confirmed"]', `confirmed: ${await step()}`);
+    // MIS sends them to Logistics (db/139) before they can go on a trip; just these two, not the rest of that day
+    await query(`insert into route_order_sent (order_uid, delivery_date, lot, sent_by) select u, current_date + 1, 1, 'test' from unnest($1::uuid[]) u`, [uids]);
     const t = await createTrip({ date: "2030-01-01", routeId: null, routeName: "Stage test", orderUids: uids, transporterId: rider, vehicleNo: null, notes: null }, "test");
     if (!t.ok) throw new Error(t.error);
     tripId = t.id;
