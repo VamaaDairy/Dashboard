@@ -47,36 +47,45 @@ export default async function FieldActivityPage({ searchParams }: { searchParams
   const td = "px-3 py-2.5 align-top";
 
   return (
-    <div className="flex flex-1 flex-col bg-background p-4 md:p-6">
+    <div className={`flex flex-1 flex-col bg-background ${picked ? "p-2 md:p-3" : "p-4 md:p-6"}`}>
       <div className="w-full space-y-5">
-        <PageHeader icon={MapPinned} title="Field activity"
-          subtitle="Where the sales team went: punch in and out, outlet visits on location, the planned route through their beats, and what was ordered." />
+        {/* a person's day is map first: their name, date and figures float on the map, nothing above it */}
+        {!picked ? (
+          <>
+          <PageHeader icon={MapPinned} title="Field activity"
+            subtitle="Where the sales team went: punch in and out, outlet visits on location, the planned route through their beats, and what was ordered." />
 
-        <div className="flex flex-wrap items-center gap-3 text-[13px]">
-          <Link href={link({ date: shiftDay(date, -1) })} className="hover:underline">← Day before</Link>
-          <span className="text-[15px] font-medium text-foreground">{longDay(date)}</span>
-          {date !== today ? <Link href={link({ date: null })} className="hover:underline">Today</Link> : null}
-          {date < today ? <Link href={link({ date: shiftDay(date, 1) })} className="hover:underline">Next day →</Link> : null}
-          <form action="/salesforce/activity" className="ml-auto flex items-center gap-2">
-            <input type="date" name="date" defaultValue={date} max={today} className="h-8 rounded-md border border-border bg-background px-2" />
-            <select name="officer" defaultValue={officer ?? ""} className="h-8 max-w-56 rounded-md border border-border bg-background px-2">
-              <option value="">Everyone</option>
-              {team.map((t) => <option key={t.uid} value={t.uid}>{t.name}</option>)}
-            </select>
-            <button className="h-8 rounded-md border border-border px-3 hover:bg-muted">Show</button>
-          </form>
-        </div>
+          <div className="flex flex-wrap items-center gap-3 text-[13px]">
+            <Link href={link({ date: shiftDay(date, -1) })} className="hover:underline">← Day before</Link>
+            <span className="text-[15px] font-medium text-foreground">{longDay(date)}</span>
+            {date !== today ? <Link href={link({ date: null })} className="hover:underline">Today</Link> : null}
+            {date < today ? <Link href={link({ date: shiftDay(date, 1) })} className="hover:underline">Next day →</Link> : null}
+            <form action="/salesforce/activity" className="ml-auto flex items-center gap-2">
+              <input type="date" name="date" defaultValue={date} max={today} className="h-8 rounded-md border border-border bg-background px-2" />
+              <select name="officer" defaultValue={officer ?? ""} className="h-8 max-w-56 rounded-md border border-border bg-background px-2">
+                <option value="">Everyone</option>
+                {team.map((t) => <option key={t.uid} value={t.uid}>{t.name}</option>)}
+              </select>
+              <button className="h-8 rounded-md border border-border px-3 hover:bg-muted">Show</button>
+            </form>
+          </div>
+          </>
+        ) : null}
 
         {picked ? (
           <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link href={link({ officer: null })} className="text-[13px] text-foreground/70 hover:underline">← Everyone</Link>
-              <Link href={`/employees/staff/${picked.uid}`} className="text-[18px] font-semibold text-foreground hover:underline">{picked.name}</Link>
-              <Designation>{picked.designation}</Designation>
-              {picked.manager ? <span className="text-[13px] text-foreground/70">reports to {picked.manager}</span> : null}
-            </div>
             <OfficerDay uid={picked.uid} date={date === today ? null : date} retailers={retailers}
-              href={(p) => link({ date: p.date === undefined ? undefined : p.date, retailers: p.retailers })} />
+              href={(p) => link({ date: p.date === undefined ? undefined : p.date, retailers: p.retailers })}
+              who={
+                <div className="space-y-0.5">
+                  <Link href={link({ officer: null })} className="text-[12px] text-foreground/60 hover:underline">← Field activity · everyone</Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/employees/staff/${picked.uid}`} className="text-[16px] font-semibold text-foreground hover:underline">{picked.name}</Link>
+                    <Designation>{picked.designation}</Designation>
+                  </div>
+                  {picked.manager ? <div className="text-[12px] text-foreground/60">reports to {picked.manager}</div> : null}
+                </div>
+              } />
           </>
         ) : (
           <>

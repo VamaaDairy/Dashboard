@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Card, Empty, Table, td, tdNum } from "@/components/profile/parts";
 import { Progress, inr, monthLabel } from "@/components/salesforce/parts";
-import { SalesDayMap, STATE_COLOUR, STATE_LABEL, type DayPin } from "@/components/salesforce/SalesDayMap";
+import { OfficerMapView, type Outlet } from "@/components/salesforce/OfficerMapView";
 import { plannedRoute, salesDay, salesMonth } from "@/lib/salesforce/profile";
 import { GROUPS, GROUP_LABEL, salesReport, type Group, type SalesFilter } from "@/lib/salesforce/report";
 import { monthStart, targetMonths } from "@/lib/salesforce/targets";
@@ -13,9 +13,6 @@ import { cn } from "@/lib/utils";
  */
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
-const PLACED = { officer: "Sales officer", party: "Party's own app", office: "Office" } as const;
-const KIND_ONE = { distributor: "distributor", retailer: "retailer", parlour: "PT / parlour", institution: "institution", mfs: "MFS store", other: "customer" } as const;
-const OUTCOME: Record<string, string> = { order: "Took an order", no_order: "No order", shop_closed: "Shop closed", follow_up: "Follow up" };
 const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export const shiftDay = (d: string, by: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + by); return x.toISOString().slice(0, 10); };
@@ -34,62 +31,74 @@ function Fact({ label, value, note }: { label: string; value: React.ReactNode; n
 // ---------------------------------------------------------------- field activity
 
 /**
- * One officer's day: activity figures, the map (route the phone recorded, punch in/out, the planned route through
- * their beats, every assigned distributor coloured by visit and order) and the outlets one by one.
+ * One officer's day, map first: the map fills the page with who and when floating on it (the day's figures, the day
+ * before / after); below it, a search across their customers and the customers one by one; then the planned route.
  */
-export async function OfficerDay({ uid, date, retailers, href }: {
+export async function OfficerDay({ uid, date, href, who }: {
   uid: string;
   /** null = today */
   date: string | null;
-  retailers: boolean;
+  /** kept for older links (?retailers=1); every kind is on the map now, with its own switch */
+  retailers?: boolean;
   href: (patch: { date?: string | null; retailers?: boolean }) => string;
+  /** the person, at the top of the floating card (name, designation, back link) */
+  who?: React.ReactNode;
 }) {
-  // the map always has both kinds (it hides either itself); the table and figures follow the retailers switch
-  const all = await salesDay(uid, date, true);
-  const day = { ...all, parties: retailers ? all.parties : all.parties.filter((p) => !p.retail) };
+  const day = await salesDay(uid, date, true);
   const [plan, mon] = await Promise.all([plannedRoute(uid, day.date), salesMonth(uid)]);
   const lastSeen = day.points.length ? day.points[day.points.length - 1] : null;
   const visited = day.parties.filter((p) => p.visit).length;
+  const onLocation = day.parties.filter((p) => p.visit?.verified).length;
   const ordered = day.parties.filter((p) => p.orders.length).length;
-  const pins: DayPin[] = all.parties.filter((p) => p.lat !== null && p.lng !== null).map((p) => ({
-    lat: p.lat!, lng: p.lng!, name: p.name, state: p.state, kind: p.kind,
-    note: [STATE_LABEL[p.state], p.visit ? `in ${time(p.visit.inAt)}` : null, p.orders.length ? inr(p.orders.reduce((a, o) => a + o.value, 0)) : null].filter(Boolean).join(" · "),
-  }));
   const planVisited = plan.stops.filter((x) => x.visited).length;
+  const outlets: Outlet[] = day.parties.map((p) => ({
+    uid: p.uid, name: p.name, kind: p.kind, retail: p.retail, parent: p.parent, area: p.area, lat: p.lat, lng: p.lng, state: p.state,
+    visit: p.visit ? { inAt: p.visit.inAt, verified: p.visit.verified, distanceM: p.visit.distanceM, outcome: p.visit.outcome } : null,
+    orders: p.orders.map((o) => ({ uid: o.uid, orderId: o.orderId, value: o.value, placedBy: o.placedBy, by: o.by })),
+  }));
+  const fig = (label: string, value: string, note?: string) => (
+    <div className="min-w-0">
+      <div className="text-[11px] text-tertiary-foreground">{label}</div>
+      <div className="text-[15px] font-semibold leading-tight tabular-nums text-foreground">{value}</div>
+      {note ? <div className="truncate text-[11px] text-tertiary-foreground">{note}</div> : null}
+    </div>
+  );
+
+  const info = (
+    <div className="space-y-2.5">
+      {who}
+      <div className="flex items-center gap-2 text-[12.5px]">
+        <Link href={href({ date: shiftDay(day.date, -1) })} className="rounded px-1.5 py-0.5 hover:bg-muted" aria-label="Day before">←</Link>
+        <span className="font-medium text-foreground">{longDay(day.date)}</span>
+        <Link href={href({ date: shiftDay(day.date, 1) })} className="rounded px-1.5 py-0.5 hover:bg-muted" aria-label="Next day">→</Link>
+        {date ? <Link href={href({ date: null })} className="text-primary hover:underline">Today</Link> : null}
+      </div>
+      <div className="grid grid-cols-4 gap-3">
+        {fig("Punched in", day.punchIn ? time(day.punchIn.at) : "No", day.punchOut ? `out ${time(day.punchOut.at)}` : day.punchIn ? "day on" : undefined)}
+        {fig("Last seen", lastSeen ? time(lastSeen.at) : "", day.points.length ? `${day.km} km` : undefined)}
+        {fig("Visits", String(visited), `${onLocation} on location`)}
+        {fig("Ordered", String(ordered), `${s(mon.workingDays, "day")} this month`)}
+      </div>
+      {plan.beats.length ? (
+        <div className="text-[11.5px] text-tertiary-foreground">Planned: {plan.beats.join(", ")} · {planVisited} of {s(plan.stops.length, "stop")} visited</div>
+      ) : null}
+    </div>
+  );
 
   return (
     <>
-      <Card title="Activity" note={longDay(day.date)}
-        action={
-          <span className="flex items-center gap-3 text-[13px]">
-            <Link href={href({ date: shiftDay(day.date, -1) })} className="hover:underline">← Day before</Link>
-            {date ? <Link href={href({ date: null })} className="hover:underline">Today</Link> : null}
-            <Link href={href({ date: shiftDay(day.date, 1) })} className="hover:underline">Next day →</Link>
-          </span>
-        }>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
-          <Fact label="Punched in" value={day.punchIn ? time(day.punchIn.at) : "Not punched in"} note={day.punchOut ? `out ${time(day.punchOut.at)}` : day.punchIn ? "day on" : undefined} />
-          <Fact label="Last seen" value={lastSeen ? time(lastSeen.at) : ""} note={day.points.length ? `${day.km} km travelled` : undefined} />
-          <Fact label="Outlet visits" value={String(visited)} note={`${day.parties.filter((p) => p.visit?.verified).length} on location · ${ordered} ordered`} />
-          <Fact label="This month" value={s(mon.workingDays, "day")} note={`${s(mon.visits, "visit")} · ${s(mon.orders, "order")} booked`} />
-        </div>
-      </Card>
-
-      <Card title="Their parties on the map"
-        note={`${s(all.parties.length, "customer")} assigned (${s(all.parties.filter((p) => p.kind === "distributor").length, "distributor")})${all.parties.length > pins.length ? ` · ${all.parties.length - pins.length} without a map pin` : ""} · ${plan.beats.length
-          ? `planned route: ${plan.beats.join(", ")}, ${s(plan.stops.length, "stop")}, ${planVisited} visited${plan.unplaced ? ` (${plan.unplaced} without a location)` : ""}`
-          : "no beat set for this day"}`}>
-        <SalesDayMap
-          track={day.points.map((p) => ({ lat: p.lat, lng: p.lng }))}
-          pins={pins}
-          planned={plan.stops.map((x) => ({ lat: x.lat, lng: x.lng }))}
-          punchIn={day.punchIn?.lat != null && day.punchIn.lng != null ? { lat: day.punchIn.lat, lng: day.punchIn.lng, time: time(day.punchIn.at) } : null}
-          punchOut={day.punchOut?.lat != null && day.punchOut.lng != null ? { lat: day.punchOut.lat, lng: day.punchOut.lng, time: time(day.punchOut.at) } : null}
-        />
-      </Card>
+      <OfficerMapView
+        info={info}
+        outlets={outlets}
+        track={day.points.map((p) => ({ lat: p.lat, lng: p.lng }))}
+        planned={plan.stops.map((x) => ({ lat: x.lat, lng: x.lng }))}
+        punchIn={day.punchIn?.lat != null && day.punchIn.lng != null ? { lat: day.punchIn.lat, lng: day.punchIn.lng, at: day.punchIn.at } : null}
+        punchOut={day.punchOut?.lat != null && day.punchOut.lng != null ? { lat: day.punchOut.lat, lng: day.punchOut.lng, at: day.punchOut.at } : null}
+        otherVisits={day.otherVisits}
+      />
 
       {plan.stops.length ? (
-        <Card title="Planned route" note="Their beats for this weekday, in walking order (nearest next from where they punched in)">
+        <Card title="Planned route" note={`Their beats for this weekday (${plan.beats.join(", ")}), in walking order from where they punched in${plan.unplaced ? ` · ${plan.unplaced} without a location` : ""}`}>
           <ol className="grid gap-x-8 text-[13px] sm:grid-cols-2">
             {plan.stops.map((x, i) => (
               <li key={x.uid} className="flex items-baseline gap-2 border-b border-border/60 py-1.5">
@@ -101,36 +110,6 @@ export async function OfficerDay({ uid, date, retailers, href }: {
           </ol>
         </Card>
       ) : null}
-
-      <Card title={retailers ? "Outlets that day: every customer" : "Outlets that day: every customer but retailers"} note={`${day.parties.length} assigned · visited and ordered first`}
-        action={<Link href={href({ retailers: !retailers })} className="text-[13px] text-primary hover:underline">{retailers ? "Hide retailers" : "Show retailers"}</Link>}>
-        {day.parties.length ? (
-          <Table head={["Outlet", "Visited", "Order", "Placed by", "Outcome"]} right={[2]}>
-            {day.parties.map((p) => (
-              <tr key={p.uid}>
-                <td className={td}>
-                  <span className="mr-2 inline-block size-2 rounded-full align-middle" style={{ background: STATE_COLOUR[p.state] }} />
-                  <Link href={`/customers/firm/${p.uid}`} className="hover:underline">{p.name}</Link>
-                  <span className="text-foreground/60">{[p.retail ? `retailer${p.parent ? ` of ${p.parent}` : ""}` : KIND_ONE[p.kind], p.area].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
-                </td>
-                <td className={`${td} whitespace-nowrap`}>
-                  {p.visit ? <>{time(p.visit.inAt)}<span className="text-foreground/60">{p.visit.verified ? " · on location" : p.visit.distanceM !== null ? ` · ${p.visit.distanceM} m away` : " · not verified"}</span></> : <span className="text-foreground/60">Not visited</span>}
-                </td>
-                <td className={tdNum}>
-                  {p.orders.map((o) => (
-                    <div key={o.uid}><Link href={`/app-orders/${p.retail ? "retailers" : "distributors"}/${o.uid}`} className="hover:underline">{o.orderId ? `#${o.orderId}` : "Order"}</Link> · {inr(o.value)}</div>
-                  ))}
-                </td>
-                <td className={`${td} text-foreground/75`}>{[...new Set(p.orders.map((o) => (o.placedBy === "officer" && o.by ? `${PLACED.officer} (${o.by})` : PLACED[o.placedBy])))].join(", ")}</td>
-                <td className={`${td} text-foreground/75`}>{p.visit?.outcome ? OUTCOME[p.visit.outcome] ?? p.visit.outcome : ""}</td>
-              </tr>
-            ))}
-          </Table>
-        ) : <Empty>No customers are assigned to them yet. Set the sales officer on a customer in the Customer Master.</Empty>}
-        {day.otherVisits.length ? (
-          <p className="mt-3 text-[13px] text-foreground/70">Also visited (not their customers): {day.otherVisits.map((v) => `${v.name} at ${time(v.inAt)}${v.verified ? "" : " (not verified)"}`).join(", ")}</p>
-        ) : null}
-      </Card>
     </>
   );
 }
