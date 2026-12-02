@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const PLACED = { officer: "Sales officer", party: "Party's own app", office: "Office" } as const;
+const KIND_ONE = { distributor: "distributor", retailer: "retailer", parlour: "PT / parlour", institution: "institution", mfs: "MFS store", other: "customer" } as const;
 const OUTCOME: Record<string, string> = { order: "Took an order", no_order: "No order", shop_closed: "Shop closed", follow_up: "Follow up" };
 const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -51,7 +52,7 @@ export async function OfficerDay({ uid, date, retailers, href }: {
   const visited = day.parties.filter((p) => p.visit).length;
   const ordered = day.parties.filter((p) => p.orders.length).length;
   const pins: DayPin[] = all.parties.filter((p) => p.lat !== null && p.lng !== null).map((p) => ({
-    lat: p.lat!, lng: p.lng!, name: p.name, state: p.state, retail: p.retail,
+    lat: p.lat!, lng: p.lng!, name: p.name, state: p.state, kind: p.kind,
     note: [STATE_LABEL[p.state], p.visit ? `in ${time(p.visit.inAt)}` : null, p.orders.length ? inr(p.orders.reduce((a, o) => a + o.value, 0)) : null].filter(Boolean).join(" · "),
   }));
   const planVisited = plan.stops.filter((x) => x.visited).length;
@@ -75,7 +76,7 @@ export async function OfficerDay({ uid, date, retailers, href }: {
       </Card>
 
       <Card title="Their parties on the map"
-        note={`${s(all.parties.filter((p) => !p.retail).length, "distributor")} and ${s(all.parties.filter((p) => p.retail).length, "retailer")} assigned${all.parties.length > pins.length ? ` · ${all.parties.length - pins.length} without a map pin` : ""} · ${plan.beats.length
+        note={`${s(all.parties.length, "customer")} assigned (${s(all.parties.filter((p) => p.kind === "distributor").length, "distributor")})${all.parties.length > pins.length ? ` · ${all.parties.length - pins.length} without a map pin` : ""} · ${plan.beats.length
           ? `planned route: ${plan.beats.join(", ")}, ${s(plan.stops.length, "stop")}, ${planVisited} visited${plan.unplaced ? ` (${plan.unplaced} without a location)` : ""}`
           : "no beat set for this day"}`}>
         <SalesDayMap
@@ -101,7 +102,7 @@ export async function OfficerDay({ uid, date, retailers, href }: {
         </Card>
       ) : null}
 
-      <Card title={retailers ? "Outlets that day: distributors and retailers" : "Outlets that day: distributors"} note={`${day.parties.length} assigned · visited and ordered first`}
+      <Card title={retailers ? "Outlets that day: every customer" : "Outlets that day: every customer but retailers"} note={`${day.parties.length} assigned · visited and ordered first`}
         action={<Link href={href({ retailers: !retailers })} className="text-[13px] text-primary hover:underline">{retailers ? "Hide retailers" : "Show retailers"}</Link>}>
         {day.parties.length ? (
           <Table head={["Outlet", "Visited", "Order", "Placed by", "Outcome"]} right={[2]}>
@@ -110,7 +111,7 @@ export async function OfficerDay({ uid, date, retailers, href }: {
                 <td className={td}>
                   <span className="mr-2 inline-block size-2 rounded-full align-middle" style={{ background: STATE_COLOUR[p.state] }} />
                   <Link href={`/customers/firm/${p.uid}`} className="hover:underline">{p.name}</Link>
-                  <span className="text-foreground/60">{[p.retail ? `retailer${p.parent ? ` of ${p.parent}` : ""}` : null, p.area].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+                  <span className="text-foreground/60">{[p.retail ? `retailer${p.parent ? ` of ${p.parent}` : ""}` : KIND_ONE[p.kind], p.area].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
                 </td>
                 <td className={`${td} whitespace-nowrap`}>
                   {p.visit ? <>{time(p.visit.inAt)}<span className="text-foreground/60">{p.visit.verified ? " · on location" : p.visit.distanceM !== null ? ` · ${p.visit.distanceM} m away` : " · not verified"}</span></> : <span className="text-foreground/60">Not visited</span>}

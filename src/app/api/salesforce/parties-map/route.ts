@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
     staff: { uid: staff, name: who?.name ?? null, self: staff === login.staffUid },
     punchIn: day.punchIn,
     parties: day.parties.map((p) => ({
-      uid: p.uid, name: p.name, code: p.code, retail: p.retail, parent: p.parent, area: p.area, lat: p.lat, lng: p.lng, state: p.state,
+      uid: p.uid, name: p.name, code: p.code, retail: p.retail, kind: p.kind, parent: p.parent, area: p.area, lat: p.lat, lng: p.lng, state: p.state,
       visit: p.visit, orders: p.orders.map((o) => ({ orderId: o.orderId, value: o.value, placedBy: o.placedBy, at: o.at })),
     })),
   });
