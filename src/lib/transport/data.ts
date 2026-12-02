@@ -41,6 +41,8 @@ export interface DeliveryRoute {
   name: string;
   active: boolean;
   transporter_id: string | null;
+  /** the Gaia Delivery app login that gets this route's trips */
+  rider_id: number | null;
   outlets: number;            // outlets on the route that are an active customer in Customer Masters
 }
 
@@ -112,10 +114,17 @@ export async function getVehicles(section: TransportSection): Promise<VehicleRow
   );
 }
 
+export interface DeliveryLogin { id: number; name: string; phone: string; vehicle_no: string | null }
+
+/** The Gaia Delivery app's transporter logins, to give routes to. */
+export async function getDeliveryLogins(): Promise<DeliveryLogin[]> {
+  return query<DeliveryLogin>(`select id, name, phone, vehicle_no from shop_rider where kind = 'transporter' and active order by name`);
+}
+
 /** Every route of the Route sheet with the transporter that runs it. */
 export async function getDeliveryRoutes(): Promise<DeliveryRoute[]> {
   return query<DeliveryRoute>(
-    `select r.id, r.name, r.active, r.transporter_id,
+    `select r.id, r.name, r.active, r.transporter_id, r.rider_id,
             (select count(*)::int from route_order_party p join fp_firm f on f.uid = p.firm_uid and f.active = 1
               where p.route_id = r.id and p.active) as outlets
        from route_order_route r

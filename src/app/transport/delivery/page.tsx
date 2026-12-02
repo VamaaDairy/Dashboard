@@ -1,12 +1,12 @@
 import { Truck } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { TransporterList } from "@/components/transport/TransporterList";
-import { getDeliveryRoutes, getTransporters, getVehicles } from "@/lib/transport/data";
+import { getDeliveryLogins, getDeliveryRoutes, getTransporters, getVehicles } from "@/lib/transport/data";
 
 export const dynamic = "force-dynamic";
 
 export default async function DeliveryPage() {
-  const [transporters, vehicles, routes] = await Promise.all([getTransporters("delivery"), getVehicles("delivery"), getDeliveryRoutes()]);
+  const [transporters, vehicles, routes, logins] = await Promise.all([getTransporters("delivery"), getVehicles("delivery"), getDeliveryRoutes(), getDeliveryLogins()]);
 
   return (
     <div className="flex flex-1 flex-col bg-background p-4 md:p-6">
@@ -24,6 +24,7 @@ export default async function DeliveryPage() {
           transporters={transporters}
           vehicles={vehicles}
           routes={routes}
+          logins={logins}
         />
       </div>
     </div>

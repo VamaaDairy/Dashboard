@@ -672,3 +672,54 @@ export async function routeRoadPlan(routeId: number): Promise<{ customers: Route
 /** A trip's road path from the plant through its stops in their order. */
 export const tripRoadPath = (t: Trip) =>
   roadThrough(t.origin, t.stops.filter((s) => s.lat !== null && s.lng !== null).map((s) => ({ lat: s.lat!, lng: s.lng! })));
+
+// ------------------------------------------------------------------------------------------ trips when MIS sends
+
+export interface AutoTrip { route: string; tripId: number; stops: number; joined: boolean }
+
+/**
+ * After MIS sends a day to Logistics: the sent orders not on a trip yet go route by route to each route's Gaia Delivery
+ * app login (route_order_route.rider_id). A route whose trip for that day has not started gets the new orders added at
+ * its end; otherwise it gets a new trip, its stops in the shortest way round from the plant by road. A route with no
+ * login is left for Dispatch to plan by hand. The login hears of a new trip by push (createTrip / updateTrip).
+ */
+export async function autoTrips(date: string, uids: string[], who: string): Promise<{ trips: AutoTrip[]; manual: string[]; errors: string[] }> {
+  const out = { trips: [] as AutoTrip[], manual: [] as string[], errors: [] as string[] };
+  if (!uids.length) return out;
+  const rows = await query<{ uid: string; routeId: number | null; route: string; rider: number | null }>(
+    `select b.uid, rr.id as "routeId", ${ROUTE_NAME} as route, rr.rider_id as rider
+       from fp_booking_order b
+       join fp_firm f on f.uid = b.from_firm_uid
+       ${ROUTE_JOIN}
+      where b.uid = any($1::uuid[]) and lower(b.status) = 'confirmed'
+        and not exists (select 1 from dist_trip_stop s where s.order_uid = b.uid)
+      order by ${ROUTE_NAME}`,
+    [uids],
+  );
+  const groups = new Map<string, { routeId: number | null; route: string; rider: number | null; uids: string[] }>();
+  for (const r of rows) {
+    const key = `${r.routeId ?? r.route}:${r.rider ?? ""}`;
+    const g = groups.get(key) ?? { routeId: r.routeId, route: r.route, rider: r.rider, uids: [] };
+    g.uids.push(r.uid);
+    groups.set(key, g);
+  }
+  for (const g of groups.values()) {
+    if (!g.rider || g.routeId === null) { if (!out.manual.includes(g.route)) out.manual.push(g.route); continue; }
+    const open = await one<{ id: number; vehicle_no: string | null; notes: string | null }>(
+      `select id, vehicle_no, notes from dist_trip where trip_date = $1::date and route_id = $2 and transporter_id = $3 and status = 'planned' order by id desc limit 1`,
+      [date, g.routeId, g.rider],
+    );
+    if (open) {
+      const have = (await query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1 order by seq`, [open.id])).map((x) => x.uid);
+      const add = await byRoadFromPlant(g.uids);
+      const r = await updateTrip(open.id, { orderUids: [...have, ...add], transporterId: g.rider, vehicleNo: open.vehicle_no, notes: open.notes }, who);
+      if (r.ok) out.trips.push({ route: g.route, tripId: open.id, stops: have.length + add.length, joined: true });
+      else out.errors.push(`${g.route}: ${r.error}`);
+    } else {
+      const r = await createTrip({ date, routeId: g.routeId, routeName: g.route, orderUids: g.uids, transporterId: g.rider, vehicleNo: null, notes: "Made when MIS sent the day" }, who);
+      if (r.ok) out.trips.push({ route: g.route, tripId: r.id, stops: g.uids.length, joined: false });
+      else out.errors.push(`${g.route}: ${r.error}`);
+    }
+  }
+  return out;
+}

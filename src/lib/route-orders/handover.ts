@@ -1,6 +1,7 @@
 import "server-only";
 import { one, query, tx } from "@/lib/db";
 import type { PoolClient } from "pg";
+import { autoTrips, type AutoTrip } from "@/lib/dispatch";
 
 /**
  * MIS -> Logistics. MIS works the day's orders on the route and demand sheets, then sends the delivery day to
@@ -45,12 +46,24 @@ export async function dayHandover(date: string): Promise<DayHandover> {
   return { lots, sent: lots.reduce((s, l) => s + l.orders, 0), waiting: left?.waiting ?? 0, pending: left?.pending ?? 0 };
 }
 
-export type SendResult = { ok: true; lot: number; orders: number } | { ok: false; error: string };
+export type SendResult =
+  | { ok: true; lot: number; orders: number; trips: AutoTrip[]; manual: string[]; tripErrors: string[] }
+  | { ok: false; error: string };
 
-/** Sends the day's confirmed, not yet sent orders to Logistics as the next lot. */
+/**
+ * Sends the day's confirmed, not yet sent orders to Logistics as the next lot; then each route with a Delivery app login
+ * gets its trip (autoTrips). A trip that cannot be made does not undo the send: it is reported, for Dispatch to plan.
+ */
 export async function sendDay(date: string, who: string): Promise<SendResult> {
+  const r = await sendLot(date, who);
+  if (!r.ok) return r;
+  const t = await autoTrips(date, r.uids, who).catch((e) => ({ trips: [] as AutoTrip[], manual: [] as string[], errors: [e instanceof Error ? e.message : String(e)] }));
+  return { ok: true, lot: r.lot, orders: r.uids.length, trips: t.trips, manual: t.manual, tripErrors: t.errors };
+}
+
+async function sendLot(date: string, who: string): Promise<{ ok: true; lot: number; uids: string[] } | { ok: false; error: string }> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "Pick a delivery date." };
-  return tx(async (c): Promise<SendResult> => {
+  return tx(async (c) => {
     // one send per day at a time
     await c.query(`select pg_advisory_xact_lock(hashtext('route_order_sent:' || $1))`, [date]);
     const left = await c.query<{ uid: string; order_id: number; status: string }>(
@@ -75,7 +88,7 @@ export async function sendDay(date: string, who: string): Promise<SendResult> {
       `insert into master_audit (actor, slug, record_id, action, summary, before, after) values ($1, 'routeOrdersSent', $2, 'update', $3, null, $4)`,
       [who, date, `Sent ${uids.length} order${uids.length === 1 ? "" : "s"} for ${date} to Logistics (lot ${lot})`, JSON.stringify({ lot, orders: left.rows.map((o) => o.order_id) })],
     );
-    return { ok: true, lot, orders: uids.length };
+    return { ok: true as const, lot, uids };
   });
 }
 
