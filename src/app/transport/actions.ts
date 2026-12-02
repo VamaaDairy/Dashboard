@@ -142,6 +142,19 @@ export async function deleteVehicle(id: string): Promise<Result> {
   });
 }
 
+/** Which Gaia Delivery app login gets a route's trips ("" = none: its trips are planned by hand in Dispatch). */
+export async function setRouteLogin(routeId: number, riderId: string): Promise<Result> {
+  return guard(async () => {
+    if (riderId) {
+      const ok = await query(`select 1 from shop_rider where id = $1 and kind = 'transporter' and active`, [Number(riderId)]);
+      if (!ok.length) throw new Error("Pick an active transporter login");
+    }
+    const r = await query(`update route_order_route set rider_id = $2 where id = $1 returning id`, [routeId, riderId ? Number(riderId) : null]);
+    if (!r.length) throw new Error("That route is gone");
+    revalidatePath("/app-orders", "layout");
+  });
+}
+
 /** Which delivery transporter runs a route ("" = none). */
 export async function setRouteTransporter(routeId: number, transporterId: string): Promise<Result> {
   return guard(async () => {

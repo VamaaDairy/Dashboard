@@ -3,10 +3,10 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { deleteVehicle, saveTransporter, saveVehicle, setRouteTransporter } from "@/app/transport/actions";
+import { deleteVehicle, saveTransporter, saveVehicle, setRouteLogin, setRouteTransporter } from "@/app/transport/actions";
 import { ActionForm, DeleteButton, Empty, Field, Section, SubmitButton, Text, THead, Th } from "@/components/tanks/ui";
 import { TRANSPORT_SECTIONS } from "@/lib/transport/sections";
-import type { DeliveryRoute, TransportSection, TransporterRow, VehicleRow } from "@/lib/transport/data";
+import type { DeliveryLogin, DeliveryRoute, TransportSection, TransporterRow, VehicleRow } from "@/lib/transport/data";
 
 const linkBtn = "text-[12px] font-semibold text-muted-foreground hover:text-foreground";
 
@@ -162,18 +162,19 @@ function Details({ t, vehicles, routes }: { t: TransporterRow; vehicles: Vehicle
 }
 
 /** Every route with the transporter that runs it; changing one saves at once. */
-function RoutesTable({ routes, transporters }: { routes: DeliveryRoute[]; transporters: TransporterRow[] }) {
+function RoutesTable({ routes, transporters, logins = [] }: { routes: DeliveryRoute[]; transporters: TransporterRow[]; logins?: DeliveryLogin[] }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const options = transporters.filter((t) => t.is_active);
   return (
-    <Section title="Routes" description="Every trip on a route goes with the transporter chosen here.">
+    <Section title="Routes" description="Every trip on a route goes with the transporter chosen here. When MIS sends a day to Logistics, each route with orders gets a trip for its Delivery app login automatically; a route with no login is planned by hand in Dispatch.">
       <div className={`overflow-x-auto ${pending ? "opacity-60" : ""}`}>
         <table className="w-full text-[13px]">
           <THead>
             <Th align="left">Route</Th>
             <Th>Active customers</Th>
             <Th align="left">Transporter</Th>
+            <Th align="left">Delivery app login</Th>
           </THead>
           <tbody>
             {routes.map((r) => (
@@ -199,9 +200,27 @@ function RoutesTable({ routes, transporters }: { routes: DeliveryRoute[]; transp
                       : null}
                   </select>
                 </td>
+                <td className="px-3 py-1.5">
+                  <select
+                    aria-label={`Delivery app login for ${r.name}`}
+                    value={r.rider_id ?? ""}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      start(async () => {
+                        const res = await setRouteLogin(r.id, v);
+                        setError(res.ok ? null : res.error);
+                      });
+                    }}
+                    className="w-full max-w-64 rounded-lg border border-border bg-input/30 px-2 py-1 text-[13px]"
+                  >
+                    <option value="">None (plan by hand)</option>
+                    {logins.map((l) => <option key={l.id} value={l.id}>{l.name} · {l.phone}{l.vehicle_no ? ` · ${l.vehicle_no}` : ""}</option>)}
+                    {r.rider_id && !logins.some((l) => l.id === r.rider_id) ? <option value={r.rider_id}>Login {r.rider_id} (inactive)</option> : null}
+                  </select>
+                </td>
               </tr>
             ))}
-            {routes.length === 0 ? <Empty colSpan={3}>No routes yet. They come from the Route sheet.</Empty> : null}
+            {routes.length === 0 ? <Empty colSpan={4}>No routes yet. They come from the Route sheet.</Empty> : null}
           </tbody>
         </table>
       </div>
@@ -211,7 +230,7 @@ function RoutesTable({ routes, transporters }: { routes: DeliveryRoute[]; transp
 }
 
 export function TransporterList({
-  section, title, description, transporters, vehicles = [], routes,
+  section, title, description, transporters, vehicles = [], routes, logins,
 }: {
   section: TransportSection;
   title: string;
@@ -220,6 +239,8 @@ export function TransporterList({
   vehicles?: VehicleRow[];
   /** delivery only: the Route sheet's routes, to show and choose who runs each */
   routes?: DeliveryRoute[];
+  /** delivery only: the Gaia Delivery app's transporter logins, to give each route's trips to */
+  logins?: DeliveryLogin[];
 }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -327,7 +348,7 @@ export function TransporterList({
         </p>
       </Section>
 
-      {routes ? <RoutesTable routes={routes} transporters={transporters} /> : null}
+      {routes ? <RoutesTable routes={routes} transporters={transporters} logins={logins} /> : null}
     </div>
   );
 }
