@@ -88,9 +88,9 @@ export async function saveBannerAction(form: FormData): Promise<{ ok: boolean; e
   const file = form.get("image");
   const poster = file instanceof File && file.size > 0 ? file : null;
   const removeImage = text("removeImage") === "1";
-  // which app: d2c, or the Gaia Distributors app (distributor / retailer / partners = both)
+  // which app: d2c, the Gaia Distributors app (distributor / retailer / partners = both), or Salesforce (sales officers)
   const audience = text("audience") || "d2c";
-  if (!["d2c", "distributor", "retailer", "partners"].includes(audience)) return { ok: false, error: "Choose which app the banner is for." };
+  if (!["d2c", "distributor", "retailer", "partners", "salesforce"].includes(audience)) return { ok: false, error: "Choose which app the banner is for." };
 
   if (!/^#[0-9a-f]{6}$/i.test(bg)) return { ok: false, error: "Pick a background colour." };
   if (!Number.isInteger(priority) || Math.abs(priority) > 10000) return { ok: false, error: "Priority must be a whole number." };

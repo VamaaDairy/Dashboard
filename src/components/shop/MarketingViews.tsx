@@ -264,7 +264,7 @@ export async function BannersView({ app }: { app: MarketingApp }) {
                       </div>
                     </div>
                   </td>
-                  {app === "partners" ? <td className="whitespace-nowrap px-3 py-2">{b.audience === "distributor" ? "Distributors" : b.audience === "retailer" ? "Retailers" : "Both"}</td> : null}
+                  {app === "partners" ? <td className="whitespace-nowrap px-3 py-2">{b.audience === "distributor" ? "Distributors" : b.audience === "retailer" ? "Retailers" : b.audience === "salesforce" ? "Sales officers" : "Both"}</td> : null}
                   <td className="px-3 py-2 text-muted-foreground">
                     {b.offerId ? <>Offer: <span className="text-foreground">{offerName.get(b.offerId) ?? `#${b.offerId}`}</span></>
                       : b.category ? <>Category: <span className="text-foreground">{b.category}</span></>
