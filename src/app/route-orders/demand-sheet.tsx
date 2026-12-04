@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Boxes } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { dayLines, filterLines, listRoutes, readDateBy, validDate, type DayLine } from "@/lib/route-orders/data";
-import { DayFilters, cases, inr, kg } from "./parts";
+import { DayFilters, inr, kg } from "./parts";
+import { Qty, type QtyUnits } from "./qty";
 import { AutoRefresh } from "./sheet";
 import { CategorySummary } from "./category-summary";
 import { labelOf, productLabels, type ProductLabel } from "@/lib/products/names";
@@ -42,7 +43,7 @@ export async function DemandSheet({ sp, mode }: { sp: DemandParams; mode: "mis" 
 
   const colOf = (l: DayLine) => (byCategory ? category(l) : l.routeName ?? "No route");
   const rows = new Map<string, {
-    label: ProductLabel; name: string; category: string; pack: number; sort: number;
+    label: ProductLabel; name: string; category: string; pack: number; units: QtyUnits; sort: number;
     byCol: Map<string, number>; qty: number; confirmedQty: number; kg: number; value: number;
     customers: Map<string, { name: string; route: string; qty: number; pending: boolean }>;
   }>();
@@ -51,7 +52,8 @@ export async function DemandSheet({ sp, mode }: { sp: DemandParams; mode: "mis" 
     let r = rows.get(key);
     if (!r) {
       const label = labelOf(labels, l.sku, l.product?.name ?? l.skuName);
-      r = { label, name: label.name, category: l.product?.category ?? "Not in master", pack: Number(l.product?.pack_size ?? 1), sort: l.product?.sort ?? 9999,
+      r = { label, name: label.name, category: l.product?.category ?? "Not in master", pack: Number(l.product?.pack_size ?? 1),
+        units: { pack: Number(l.product?.pack_size ?? 1), unit: l.packUnit, base: l.baseUnit }, sort: l.product?.sort ?? 9999,
         byCol: new Map(), qty: 0, confirmedQty: 0, kg: 0, value: 0, customers: new Map() };
       rows.set(key, r);
     }
@@ -92,7 +94,7 @@ export async function DemandSheet({ sp, mode }: { sp: DemandParams; mode: "mis" 
         <PageHeader
           icon={Boxes}
           title={fixed ? "Fixed demand" : "Demand sheet"}
-          subtitle={fixed ? "What to load for the orders MIS has sent to Logistics: fixed, they no longer change. Distributors' orders only. Click a product for its customers. Quantities are cases + pieces." : "What to make and load, live as orders come in - confirmed and still pending. Distributors' orders only (retailers' are covered by their distributor's). Click a product for its customers. Quantities are cases + pieces."}
+          subtitle={fixed ? "What to load for the orders MIS has sent to Logistics: fixed, they no longer change. Distributors' orders only. Click a product for its customers. Every quantity carries its unit." : "What to make and load, live as orders come in - confirmed and still pending. Distributors' orders only (retailers' are covered by their distributor's). Click a product for its customers. Every quantity carries its unit."}
           actions={<AutoRefresh />}
         />
         <HandoverBar date={date} day={handover} mode={mode} canSend={canSend} byOrderDate={by === "order"} />
@@ -110,14 +112,14 @@ export async function DemandSheet({ sp, mode }: { sp: DemandParams; mode: "mis" 
           <table className="w-full border-collapse text-sm">
             <thead className="bg-muted text-xs text-muted-foreground">
               <tr>
-                <th className="sticky left-0 z-10 min-w-64 bg-muted px-3 py-2 text-left font-semibold">Product</th>
-                <th className="px-3 py-2 text-left font-semibold">Pack qty</th>
-                <th className="px-3 py-2 text-left font-semibold">Unit</th>
-                <th className="px-3 py-2 text-right font-semibold">Total</th>
-                <th className="px-3 py-2 text-right font-semibold">Confirmed</th>
-                <th className="px-3 py-2 text-right font-semibold text-muted-foreground">Pending</th>
-                <th className="px-3 py-2 text-right font-semibold">Value</th>
-                {heads.map((h) => <th key={h} className="whitespace-nowrap border-l border-border px-3 py-2 text-right font-semibold">{h}</th>)}
+                <th className="sticky left-0 z-10 min-w-64 bg-muted px-4 py-3 text-left font-semibold">Product</th>
+                <th className="px-4 py-3 text-left font-semibold">Pack qty</th>
+                <th className="px-4 py-3 text-left font-semibold">Unit</th>
+                <th className="px-4 py-3 text-right font-semibold">Total</th>
+                <th className="px-4 py-3 text-right font-semibold">Confirmed</th>
+                <th className="px-4 py-3 text-right font-semibold text-muted-foreground">Pending</th>
+                <th className="px-4 py-3 text-right font-semibold">Value</th>
+                {heads.map((h) => <th key={h} className="whitespace-nowrap border-l border-border px-4 py-3 text-right font-semibold">{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -128,26 +130,26 @@ export async function DemandSheet({ sp, mode }: { sp: DemandParams; mode: "mis" 
                     const pending = r.qty - r.confirmedQty;
                     return (
                       <tr key={r.label.sku + r.name} className="border-t border-border align-top hover:bg-muted/40">
-                        <td className="sticky left-0 bg-background px-3 py-2">
+                        <td className="sticky left-0 bg-background px-4 py-3">
                           <details className="group">
-                            <summary className="cursor-pointer list-none"><ProductCell p={r.label} /><div className="pl-10 text-xs text-tertiary-foreground">{r.pack > 1 ? `case of ${r.pack}` : "pieces"} · <span className="text-primary group-open:hidden">{r.customers.size} {r.customers.size === 1 ? "customer" : "customers"} ›</span><span className="hidden text-primary group-open:inline">hide</span></div></summary>
+                            <summary className="cursor-pointer list-none"><ProductCell p={r.label} /><div className="pl-10 text-xs text-tertiary-foreground">{r.pack > 1 ? `1 ${r.units.unit || "CASE"} = ${r.pack} ${r.units.base}` : `by the ${r.units.base}`} · <span className="text-primary group-open:hidden">{r.customers.size} {r.customers.size === 1 ? "customer" : "customers"} ›</span><span className="hidden text-primary group-open:inline">hide</span></div></summary>
                             <ul className="mt-1.5 space-y-0.5 pl-10 text-[12px]">
                               {[...r.customers.values()].sort((a, b) => b.qty - a.qty).map((x) => (
                                 <li key={x.name + x.route} className="flex justify-between gap-3">
                                   <span className={x.pending ? "text-muted-foreground" : ""}>{x.name} <span className="text-muted-foreground">· {x.route}</span></span>
-                                  <span className="num font-medium">{cases(x.qty, r.pack)}</span>
+                                  <span className="font-medium"><Qty pieces={x.qty} units={r.units} /></span>
                                 </li>
                               ))}
                             </ul>
                           </details>
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2">{r.label.qty ?? "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{r.label.unit ?? "—"}</td>
-                        <td className="num whitespace-nowrap px-3 py-2 text-right font-semibold">{cases(r.qty, r.pack)}<div className="text-[11px] font-normal text-muted-foreground">{kg(r.kg)}</div></td>
-                        <td className="num whitespace-nowrap px-3 py-2 text-right">{r.confirmedQty ? cases(r.confirmedQty, r.pack) : "—"}</td>
-                        <td className="num whitespace-nowrap px-3 py-2 text-right text-muted-foreground">{pending ? cases(pending, r.pack) : "—"}</td>
-                        <td className="num whitespace-nowrap px-3 py-2 text-right">{inr(r.value)}</td>
-                        {heads.map((h) => <td key={h} className="num whitespace-nowrap border-l border-border px-3 py-2 text-right">{r.byCol.get(h) ? cases(r.byCol.get(h)!, r.pack) : ""}</td>)}
+                        <td className="num whitespace-nowrap px-4 py-3">{r.label.qty ?? "—"}</td>
+                        <td className="whitespace-nowrap px-4 py-3">{r.label.unit ?? "—"}</td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-right font-semibold"><Qty pieces={r.qty} units={r.units} /><div className="text-[11px] font-normal text-muted-foreground">{kg(r.kg)}</div></td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-right">{r.confirmedQty ? <Qty pieces={r.confirmedQty} units={r.units} /> : "—"}</td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-right text-muted-foreground">{pending ? <Qty pieces={pending} units={r.units} /> : "—"}</td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-right">{inr(r.value)}</td>
+                        {heads.map((h) => <td key={h} className="num whitespace-nowrap border-l border-border px-4 py-3 text-right">{r.byCol.get(h) ? <Qty pieces={r.byCol.get(h)!} units={r.units} /> : ""}</td>)}
                       </tr>
                     );
                   })}

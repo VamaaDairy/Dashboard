@@ -8,14 +8,6 @@ export const inr = (n: number) => `₹${Number(n).toLocaleString("en-IN", { maxi
 export const inr2 = (n: number) => `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const kg = (n: number) => `${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 1 })} kg`;
 
-/** 40 pieces of a 24-pack: "1 + 16". A product sold singly is just its count. */
-export function cases(pieces: number, pack: number) {
-  const p = Number(pack) > 1 ? Number(pack) : 1;
-  if (p === 1) return String(Number(pieces.toFixed(2)));
-  const whole = Math.floor((pieces + 1e-9) / p);
-  return `${whole} + ${Number((pieces - whole * p).toFixed(2))}`;
-}
-
 const BUYERS: Array<{ value: string; label: string }> = [
   { value: "all", label: "All" },
   { value: "distributors", label: "Distributors" },

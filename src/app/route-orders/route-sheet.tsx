@@ -12,11 +12,12 @@ import { AutoRefresh, CancelProductButton, ConfirmButton, QtyCell, type CancelPr
 import { HandoverBar } from "./handover-bar";
 import { dayHandover } from "@/lib/route-orders/handover";
 import { CategorySummary } from "./category-summary";
-import { Chip, DayFilters, Notice, cases, inr, kg } from "./parts";
+import { Chip, DayFilters, Notice, inr, kg } from "./parts";
+import { Qty, type QtyUnits } from "./qty";
 import { labelOf, productLabels, type ProductLabel } from "@/lib/products/names";
 import { ProductThumb } from "@/components/products/Product";
 
-interface Column { sku: string; label: ProductLabel; name: string; category: string; pack: number; sort: number }
+interface Column { sku: string; label: ProductLabel; name: string; category: string; pack: number; units: QtyUnits; sort: number }
 
 const skuKey = (l: DayLine) => (l.product ? `p${l.product.sku_no}` : `s${l.sku}`);
 
@@ -64,6 +65,7 @@ export async function RouteSheet({ sp, mode }: { sp: SheetParams; mode: "mis" | 
       name: labelOf(labels, l.sku, l.product?.name ?? l.skuName).name,
       category: l.product?.category ?? "Not in master",
       pack: Number(l.product?.pack_size ?? 1),
+      units: { pack: Number(l.product?.pack_size ?? 1), unit: l.packUnit, base: l.baseUnit },
       sort: l.product?.sort ?? 9999,
     });
   }
@@ -125,7 +127,7 @@ export async function RouteSheet({ sp, mode }: { sp: SheetParams; mode: "mis" | 
       o.qty += l.qty;
       byOrder.set(l.orderUid, o);
     }
-    return { sku: skuOf.get(c.sku) ?? c.sku, name: c.name, image: c.label.image ?? null, pack: c.pack, orders: [...byOrder.values()].sort((a, b) => a.route.localeCompare(b.route) || a.customer.localeCompare(b.customer)) };
+    return { sku: skuOf.get(c.sku) ?? c.sku, name: c.name, image: c.label.image ?? null, pack: c.pack, unit: c.units.unit, base: c.units.base, orders: [...byOrder.values()].sort((a, b) => a.route.localeCompare(b.route) || a.customer.localeCompare(b.customer)) };
   });
 
   return (
@@ -186,7 +188,7 @@ export async function RouteSheet({ sp, mode }: { sp: SheetParams; mode: "mis" | 
                     <div className="font-mono text-[10px] font-normal text-tertiary-foreground">{c.label.sku}</div>
                     {c.name.replace(/^Gaia /, "")}
                     <div className="font-normal text-muted-foreground">{[c.label.qty, c.label.unit].filter(Boolean).join(" ") || "—"}</div>
-                    <div className="font-normal text-tertiary-foreground">{c.pack > 1 ? `case of ${c.pack} + pcs` : "pcs"}</div>
+                    <div className="font-normal text-tertiary-foreground">{c.pack > 1 ? `1 ${c.units.unit || "CASE"} = ${c.pack} ${c.units.base}` : c.units.base}</div>
                   </th>
                 ))}
               </tr>
@@ -226,7 +228,7 @@ export async function RouteSheet({ sp, mode }: { sp: SheetParams; mode: "mis" | 
                       </td>
                       {cols.map((c) => {
                         const q = r.qty.get(c.sku) ?? 0;
-                        if (!canEdit) return <td key={c.sku} className="num whitespace-nowrap border-l border-border px-2 py-2 text-right">{q ? cases(q, c.pack) : ""}</td>;
+                        if (!canEdit) return <td key={c.sku} className="num whitespace-nowrap border-l border-border px-3 py-2.5 text-right">{q ? <Qty pieces={q} units={c.units} /> : ""}</td>;
                         // a product already on this customer's order(s); an empty cell adds it to its only order
                         const on = [...(r.skuOrders.get(c.sku) ?? [])];
                         const target = on.length ? on : r.orders.size === 1 ? [...r.orders.keys()] : [];
@@ -235,7 +237,7 @@ export async function RouteSheet({ sp, mode }: { sp: SheetParams; mode: "mis" | 
                           : r.orders.get(target[0])?.locked ?? null;
                         return (
                           <td key={c.sku} className="whitespace-nowrap border-l border-border px-1 py-1.5 text-right">
-                            <QtyCell uids={target} sku={skuOf.get(c.sku) ?? c.sku} name={c.name} customer={r.name} qty={q} pack={c.pack} locked={locked} />
+                            <QtyCell uids={target} sku={skuOf.get(c.sku) ?? c.sku} name={c.name} customer={r.name} qty={q} pack={c.pack} unit={c.units.unit} base={c.units.base} locked={locked} />
                           </td>
                         );
                       })}
@@ -251,7 +253,7 @@ export async function RouteSheet({ sp, mode }: { sp: SheetParams; mode: "mis" | 
               <tfoot className="border-t-2 border-border bg-muted/40 font-semibold">
                 <tr>
                   <td className="sticky left-0 z-10 bg-muted px-3 py-2">Total</td>
-                  {cols.map((c) => <td key={c.sku} className="num whitespace-nowrap border-l border-border px-2 py-2 text-right">{cases(totals.get(c.sku) ?? 0, c.pack)}</td>)}
+                  {cols.map((c) => <td key={c.sku} className="num whitespace-nowrap border-l border-border px-3 py-2.5 text-right font-semibold"><Qty pieces={totals.get(c.sku) ?? 0} units={c.units} /></td>)}
                   <td className="num whitespace-nowrap border-l border-border px-3 py-2 text-right">{kg(totalKg)}</td>
                   <td className="num whitespace-nowrap px-3 py-2 text-right">{inr(totalValue)}</td>
                 </tr>

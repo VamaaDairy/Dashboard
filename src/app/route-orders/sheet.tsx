@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Loader2, PackageX, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { Qty, qtyText } from "./qty";
 import { confirmRowsAction, removeProductAction, setCellAction } from "./sheet-actions";
 
 /** The route sheet's editing pieces: a quantity cell, Confirm buttons, taking a product off a day, live refresh. */
@@ -33,18 +34,15 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   );
 }
 
-const fmt = (pieces: number, pack: number) => {
-  if (pack <= 1) return String(Number(pieces.toFixed(2)));
-  const whole = Math.floor((pieces + 1e-9) / pack);
-  return `${whole} + ${Number((pieces - whole * pack).toFixed(2))}`;
-};
 
 /**
  * One customer's quantity of one product. Click to change it: cases and pieces (or pieces for a product sold singly),
  * Save, or Remove (0). Read-only when the cell spans several orders or the order can no longer be changed here.
  */
-export function QtyCell({ uids, sku, name, customer, qty, pack, locked }: {
+export function QtyCell({ uids, sku, name, customer, qty, pack, unit, base, locked }: {
   uids: string[]; sku: string; name: string; customer: string; qty: number; pack: number;
+  /** what the pack and a piece are called: CRT, PCS ... */
+  unit?: string | null; base?: string | null;
   /** why it cannot be changed here (several orders, billed, on a trip); null when it can */
   locked: string | null;
 }) {
@@ -93,7 +91,7 @@ export function QtyCell({ uids, sku, name, customer, qty, pack, locked }: {
         title={locked ?? `Change ${name} for ${customer}`}
         className={cn("num w-full rounded px-1 text-right", locked ? "cursor-default" : "hover:bg-primary/10 hover:text-primary", !qty && !locked && "text-transparent hover:text-muted-foreground")}
       >
-        {qty ? fmt(qty, p) : locked ? "" : "+"}
+        {qty ? <Qty pieces={qty} units={{ pack: p, unit, base }} /> : locked ? "" : "+"}
       </button>
       {open ? (
         <div className="absolute right-0 top-full z-30 mt-1 w-60 rounded-lg border border-border bg-popover p-3 text-left shadow-lg" onKeyDown={(e) => { if (e.key === "Escape") close(); if (e.key === "Enter") submit(); }}>
@@ -101,11 +99,11 @@ export function QtyCell({ uids, sku, name, customer, qty, pack, locked }: {
           <div className="mb-2 truncate text-[11px] text-muted-foreground">{customer}</div>
           <div className="flex items-end gap-2">
             {p > 1 ? (
-              <label className="flex-1 text-[11px] text-muted-foreground">Cases of {p}
+              <label className="flex-1 text-[11px] text-muted-foreground">{unit || "Cases"} (of {p})
                 <input ref={first} inputMode="numeric" value={cs} onChange={(e) => setCs(e.target.value.replace(/\D/g, ""))} className="mt-0.5 h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" />
               </label>
             ) : null}
-            <label className="flex-1 text-[11px] text-muted-foreground">{p > 1 ? "+ Pieces" : "Pieces"}
+            <label className="flex-1 text-[11px] text-muted-foreground">{base || "PCS"}
               <input ref={p > 1 ? undefined : first} inputMode="numeric" value={pc} onChange={(e) => setPc(e.target.value.replace(/\D/g, ""))} className="mt-0.5 h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" />
             </label>
           </div>
@@ -152,6 +150,8 @@ export interface CancelProduct {
   name: string;
   image: string | null;
   pack: number;
+  unit?: string | null;
+  base?: string | null;
   orders: Array<{
     uid: string; orderId: number; customer: string; route: string; qty: number; confirmed: boolean;
     /** the only product on it: taking it off cancels the order */
@@ -239,7 +239,7 @@ export function CancelProductButton({ products }: { products: CancelProduct[] })
                     <span className="block font-mono text-[11px] text-muted-foreground">{x.sku}</span>
                   </span>
                   <span className="text-right text-[12px] text-muted-foreground">
-                    <span className="num block font-semibold text-foreground">{fmt(x.orders.reduce((s, o) => s + o.qty, 0), x.pack)}</span>
+                    <span className="num block font-semibold text-foreground">{qtyText(x.orders.reduce((s, o) => s + o.qty, 0), x)}</span>
                     {x.orders.length} {x.orders.length === 1 ? "order" : "orders"}
                   </span>
                 </button>
@@ -270,7 +270,7 @@ export function CancelProductButton({ products }: { products: CancelProduct[] })
                           onChange={() => setOff((s) => { const n = new Set(s); if (n.has(o.uid)) n.delete(o.uid); else n.add(o.uid); return n; })} /></td>
                         <td className="px-2 py-2"><div className="font-medium">{o.customer}</div><div className="text-[11px] text-muted-foreground">{o.route}</div></td>
                         <td className="px-2 py-2 font-mono text-[12px]">#{o.orderId}<div className="font-sans text-[11px] text-muted-foreground">{o.confirmed ? "Confirmed" : "Pending"}</div></td>
-                        <td className="num px-2 py-2 text-right">{fmt(o.qty, p.pack)}</td>
+                        <td className="num px-2 py-2 text-right">{qtyText(o.qty, p)}</td>
                         <td className="px-3 py-2 text-[12px] text-muted-foreground">{o.locked ?? (!on ? "Kept" : o.only ? "Order cancelled" : "Product removed")}</td>
                       </tr>
                     );
@@ -283,7 +283,7 @@ export function CancelProductButton({ products }: { products: CancelProduct[] })
             </label>
             <div className="rounded-lg border border-border bg-secondary px-4 py-2.5 text-[13px] shadow-[inset_3px_0_0_var(--primary)]">
               {chosen.length
-                ? <>Removes <b className="num">{fmt(qty, p.pack)}</b> of {p.name} from <b>{chosen.length}</b> {chosen.length === 1 ? "order" : "orders"}{cancels ? <>; <b>{cancels}</b> {cancels === 1 ? "order is" : "orders are"} cancelled (it is all they have)</> : null}.</>
+                ? <>Removes <b className="num">{qtyText(qty, p)}</b> of {p.name} from <b>{chosen.length}</b> {chosen.length === 1 ? "order" : "orders"}{cancels ? <>; <b>{cancels}</b> {cancels === 1 ? "order is" : "orders are"} cancelled (it is all they have)</> : null}.</>
                 : "Nothing ticked."}
             </div>
             {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
