@@ -47,7 +47,7 @@ export interface Offer {
   audience?: Audience;
 }
 
-export type Audience = "d2c" | "distributor" | "retailer" | "partners";
+export type Audience = "d2c" | "distributor" | "retailer" | "partners" | "salesforce";
 
 export interface CartItem {
   sku: string;

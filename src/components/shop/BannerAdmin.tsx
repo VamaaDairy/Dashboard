@@ -17,8 +17,8 @@ export interface BannerRow {
   startsAt: string | null;
   endsAt: string | null;
   image: string | null;
-  /** d2c, or the Gaia Distributors app: distributor / retailer / partners (both) */
-  audience: "d2c" | "distributor" | "retailer" | "partners";
+  /** d2c, the Gaia Distributors app (distributor / retailer / partners = both), or the Salesforce app (sales officers) */
+  audience: "d2c" | "distributor" | "retailer" | "partners" | "salesforce";
 }
 
 export interface ProductOption { sku: string; name: string; image: string | null }
@@ -26,7 +26,7 @@ export interface OfferOption { id: number; title: string; badge: string | null; 
 /** What the form can point a banner at, and which app's banners it makes. */
 export interface BannerTargets { products: ProductOption[]; categories: string[]; offers: OfferOption[]; app: "d2c" | "partners" }
 
-const FOR = [["partners", "Both"], ["distributor", "Distributors"], ["retailer", "Retailers"]] as const;
+const FOR = [["partners", "Both"], ["distributor", "Distributors"], ["retailer", "Retailers"], ["salesforce", "Sales officers"]] as const;
 
 const box = "h-9 rounded-lg border border-input bg-transparent px-3 text-sm";
 const label = "text-xs text-muted-foreground";
