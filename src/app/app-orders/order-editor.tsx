@@ -6,13 +6,14 @@ import { rupees } from "@/lib/shop/pricing";
 import { editOrderAction, reopenOrderAction } from "./edit-actions";
 
 /** split: as the buyer ordered it, e.g. "2 CRT + 5 PCS" (qty is always the total in pieces). */
-type Line = { sku: string; name: string; qty: number; rate: number; split?: string | null };
+/** size: the pack size, e.g. "500 ml", "1 kg" (null when the product has none). */
+type Line = { sku: string; name: string; size?: string | null; qty: number; rate: number; split?: string | null };
 
 /**
  * On a pending direct order: change quantities, remove products or add new ones (priced for this buyer).
  * Saving re-prices the order on the server, updates its invoice, logs the change and tells the buyer.
  */
-export function OrderEditor({ uid, lines, products }: { uid: string; lines: Line[]; products: Array<{ sku: string; name: string; rate: number }> }) {
+export function OrderEditor({ uid, lines, products }: { uid: string; lines: Line[]; products: Array<{ sku: string; name: string; size?: string | null; rate: number }> }) {
   const router = useRouter();
   const start0 = () => lines.map((l) => ({ ...l, qty: Number(l.qty), rate: Number(l.rate) }));
   const [rows, setRows] = useState<Line[]>(start0);
@@ -44,6 +45,7 @@ export function OrderEditor({ uid, lines, products }: { uid: string; lines: Line
           <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
             <tr>
               <th className="px-4 py-2 font-semibold">Product</th>
+              <th className="px-4 py-2 font-semibold">Size</th>
               <th className="px-4 py-2 text-right font-semibold">Ordered</th>
               <th className="px-4 py-2 text-center font-semibold">Quantity</th>
               <th className="px-4 py-2 text-right font-semibold">Rate</th>
@@ -64,6 +66,7 @@ export function OrderEditor({ uid, lines, products }: { uid: string; lines: Line
                       </div>
                     ) : null}
                   </td>
+                  <td className="whitespace-nowrap px-4 py-2">{r.size || "—"}</td>
                   <td className="num px-4 py-2 text-right text-muted-foreground">{was || "—"}</td>
                   <td className="px-4 py-2">
                     <div className="flex items-center justify-center gap-1">
@@ -88,7 +91,7 @@ export function OrderEditor({ uid, lines, products }: { uid: string; lines: Line
             })}
           </tbody>
           <tfoot className="border-t border-border">
-            <tr className="font-semibold"><td colSpan={4} className="px-4 py-2 text-right">Order value</td><td className="num px-4 py-2 text-right">{rupees(total)}</td></tr>
+            <tr className="font-semibold"><td colSpan={5} className="px-4 py-2 text-right">Order value</td><td className="num px-4 py-2 text-right">{rupees(total)}</td></tr>
           </tfoot>
         </table>
       </div>
@@ -97,7 +100,7 @@ export function OrderEditor({ uid, lines, products }: { uid: string; lines: Line
         <select aria-label="Product to add" value={add} onChange={(e) => setAdd(e.target.value)} className="h-8 min-w-64 rounded-md border border-border bg-background px-2 text-sm">
           <option value="">Add a product…</option>
           {addable.map((p) => (
-            <option key={p.sku} value={p.sku}>{p.name} · {rupees(p.rate)}</option>
+            <option key={p.sku} value={p.sku}>{p.name}{p.size ? ` ${p.size}` : ""} · {rupees(p.rate)}</option>
           ))}
         </select>
         <button
@@ -105,7 +108,7 @@ export function OrderEditor({ uid, lines, products }: { uid: string; lines: Line
           disabled={!add}
           onClick={() => {
             const p = products.find((x) => x.sku === add);
-            if (p) setRows((rs) => [...rs, { sku: p.sku, name: p.name, rate: p.rate, qty: 1 }]);
+            if (p) setRows((rs) => [...rs, { sku: p.sku, name: p.name, size: p.size ?? null, rate: p.rate, qty: 1 }]);
             setAdd("");
           }}
           className="h-8 rounded-md border border-border px-3 text-sm hover:bg-muted disabled:opacity-40"

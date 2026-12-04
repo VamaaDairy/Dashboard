@@ -21,16 +21,19 @@ export const dateOnly = (d: Date | string) =>
 
 export const qty = (n: number) => (Number.isInteger(Number(n)) ? String(Number(n)) : Number(n).toFixed(2));
 
-export const D2cStatus = ({ status }: { status: string }) => <Pill tone="neutral">{STATUS_LABEL[status] ?? status}</Pill>;
+/** Order statuses are plain: no fill, a hairline border, the colour only in the small dot. */
+export const PLAIN_PILL = "border-border bg-transparent text-foreground";
+
+export const D2cStatus = ({ status }: { status: string }) => <Pill tone="neutral" className={PLAIN_PILL}>{STATUS_LABEL[status] ?? status}</Pill>;
 
 export function TradeStatus({ status }: { status: string }) {
-  return <Pill tone="neutral">{status}</Pill>;
+  return <Pill tone="neutral" className={PLAIN_PILL}>{status}</Pill>;
 }
 
 /** An order's step on its road (Pending -> Confirmed -> Dispatched -> Out for delivery -> Delivered), as one pill. */
 export function StepPill({ step }: { step: OrderStep }) {
   const tone = ({ placed: "warning", confirmed: "info", dispatched: "brand", out_for_delivery: "brand", delivered: "success", not_delivered: "danger", cancelled: "neutral" } as const)[step];
-  return <Pill tone={tone}>{STEP_LABEL[step]}</Pill>;
+  return <Pill tone={tone} className={PLAIN_PILL}>{STEP_LABEL[step]}</Pill>;
 }
 
 /** "Retailer app" / "Distributor app" / "Sales officer <name>": how a trade order came in. */
