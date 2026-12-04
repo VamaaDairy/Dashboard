@@ -263,6 +263,21 @@ function ProductRow({ channel, line: l, categories, first, last, canEdit, canMov
           </Link>
         </div>
       )}
+      {/* a crate / box product on a trade list: sold by the pack or the piece, or by the whole pack only */}
+      {channel !== "d2c" && l.pack ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={!canEdit}
+          className={cn("w-24 justify-center", !l.wholePacks && "text-muted-foreground")}
+          title={l.wholePacks
+            ? `Sold by the ${l.pack.unit} only (${l.pack.per} ${l.pack.base}) - click to allow loose ${l.pack.base} as well`
+            : `Sold by the ${l.pack.unit} or loose ${l.pack.base} - click to sell by the ${l.pack.unit} only`}
+          onClick={() => run(() => updateProductAction(channel, l.uid, { wholePacks: !l.wholePacks }))}
+        >
+          {l.wholePacks ? `${l.pack.unit} only` : `${l.pack.unit} + ${l.pack.base}`}
+        </Button>
+      ) : channel !== "d2c" ? <div className="w-24" /> : null}
       {canEdit ? (
         <div className="flex items-center">
           <Button
