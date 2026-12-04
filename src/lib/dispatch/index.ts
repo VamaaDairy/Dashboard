@@ -1,4 +1,5 @@
 import "server-only";
+import { photoUrlOf } from "@/lib/shop/catalog";
 import type { PoolClient } from "pg";
 import { one, query, tx } from "@/lib/db";
 import { pushToRole } from "@/lib/push";
@@ -131,7 +132,7 @@ export interface TripStop {
   proof: string | null;
   /** photos the transporter took for this order */
   photos: number;
-  lines: Array<{ name: string; qty: number }>;
+  lines: Array<{ name: string; qty: number; image: string | null }>;
 }
 
 export interface Trip {
@@ -154,6 +155,9 @@ export interface Trip {
   total: number;
 }
 
+// a product's first photo, as a full link the apps can open
+const PHOTO = `(select ${photoUrlOf("pi")} from fp_product_image pi where pi.product_uid = p.uid and pi.archived_at is null order by pi.imagesno nulls last limit 1)`;
+
 const TRIP_SELECT = `
   select t.id, t.trip_date::text as date, t.route_id as "routeId", t.route_name as route, t.status, t.vehicle_no as "vehicleNo",
          t.notes, t.created_by as "createdBy", t.created_at as "createdAt", t.started_at as "startedAt", t.ended_at as "endedAt",
@@ -164,7 +168,7 @@ const TRIP_SELECT = `
              'lat', f.latitude::float, 'lng', f.longitude::float, 'items', b.total_item::int, 'qty', b.total_quantity::float, 'total', b.total_cost::float,
              'status', s.status, 'deliveredAt', s.delivered_at, 'receivedBy', s.received_by, 'note', s.note, 'gapM', s.gap_m, 'proof', s.proof,
              'photos', (select count(*)::int from app_photo p where p.kind = 'delivery_trade' and p.ref = s.order_uid::text),
-             'lines', coalesce((select json_agg(json_build_object('name', p.sku_name, 'qty', i.quantity::float) order by i.order_item_number)
+             'lines', coalesce((select json_agg(json_build_object('name', p.sku_name, 'qty', i.quantity::float, 'image', ${PHOTO}) order by i.order_item_number)
                                   from fp_booking_order_item i join fp_product p on p.uid = i.product_uid where i.booking_order_uid = b.uid), '[]'::json)
            ) order by s.seq)
            from dist_trip_stop s join fp_booking_order b on b.uid = s.order_uid join fp_firm f on f.uid = b.from_firm_uid

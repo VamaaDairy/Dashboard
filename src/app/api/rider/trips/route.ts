@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     trips: trips.map((t) => ({
       ...t,
-      load: (loads.get(t.id) ?? []).map((l) => ({ name: l.name, qty: l.qty, unit: l.pack?.unit ?? null, packs: l.packs, loose: l.loose, base: l.pack?.base ?? "PCS" })),
+      load: (loads.get(t.id) ?? []).map((l) => ({ name: l.name, image: l.image, qty: l.qty, unit: l.pack?.unit ?? null, packs: l.packs, loose: l.loose, base: l.pack?.base ?? "PCS" })),
     })),
   });
 }
