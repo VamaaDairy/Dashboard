@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ChevronRight, SearchX } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, Panel, StagePill, TatPill } from "@/components/cn/ui";
 import { dmy, rupees } from "@/lib/cn/sop";
@@ -30,11 +29,13 @@ function Outcome({ c }: { c: Complaint }) {
 
 /** The complaints table, shared by the full list and the approval / finance queues. */
 export function ComplaintList({ title, rows, today, empty }: { title: string; rows: Complaint[]; today: string; empty: string }) {
+  // a column nobody has filled in is left out
+  const depts = rows.some((c) => c.department);
   const count = <span className="num rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">{rows.length}</span>;
   return (
     <Panel title={<span className="flex items-center gap-2">{title}{count}</span>} flush>
       {rows.length === 0 ? (
-        <EmptyState icon={SearchX} title={empty} />
+        <EmptyState title={empty} />
       ) : (
         <>
           {/* phones: one card per complaint, nothing to scroll sideways */}
@@ -48,8 +49,7 @@ export function ComplaintList({ title, rows, today, empty }: { title: string; ro
                   </div>
                   <div>
                     <div className="text-[13px] font-medium">{c.customer_name}</div>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- the Product Master photo, served by the app */}
-                    <div className="text-[12px] text-tertiary-foreground">{c.product_image ? <img src={c.product_image} alt="" className="mr-1.5 inline-block size-6 rounded object-cover align-middle" /> : null}{c.product_name} · {c.category}</div>
+                    <div className="text-[12px] text-tertiary-foreground">{c.product_name} · {c.category}</div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2"><StagePill stage={c.stage} /><span className="text-[12px] text-tertiary-foreground">{dmy(c.complaint_date)}</span></span>
@@ -66,12 +66,11 @@ export function ComplaintList({ title, rows, today, empty }: { title: string; ro
                 <TableHead className={th}>Complaint</TableHead>
                 <TableHead className={th}>Customer</TableHead>
                 <TableHead className={th}>Product</TableHead>
-                <TableHead className={`${th} text-right`}>Claim</TableHead>
+                <TableHead className={`${th} w-28 text-right`}>Claim</TableHead>
                 <TableHead className={th}>Stage</TableHead>
                 <TableHead className={th}>Outcome</TableHead>
-                <TableHead className={th}>Department</TableHead>
+                {depts ? <TableHead className={th}>Department</TableHead> : null}
                 <TableHead className={th}>TAT</TableHead>
-                <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -81,23 +80,19 @@ export function ComplaintList({ title, rows, today, empty }: { title: string; ro
                     <Link href={`/cn/${c.id}`} className="num text-[13px] font-semibold text-foreground after:absolute after:inset-0 after:content-['']">{c.complaint_no}</Link>
                     <div className="mt-0.5 text-[12px] text-tertiary-foreground">{dmy(c.complaint_date)}</div>
                   </TableCell>
-                  <TableCell className="px-3 py-2.5 align-top">
+                  <TableCell className="whitespace-normal px-3 py-2.5 align-top">
                     <div className="text-[13px] font-medium">{c.customer_name}</div>
                     <div className="mt-0.5 text-[12px] text-tertiary-foreground">Inv. {c.invoice_no}{c.source !== "dashboard" ? ` · from ${FROM[c.source]}` : ""}</div>
                   </TableCell>
                   <TableCell className="px-3 py-2.5 align-top">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- the Product Master photo, served by the app */}
-                    <div className="max-w-64 truncate text-[13px]">{c.product_image ? <img src={c.product_image} alt="" className="mr-1.5 inline-block size-6 rounded object-cover align-middle" /> : null}{c.product_name}</div>
+                    <div className="max-w-64 truncate text-[13px]">{c.product_name}</div>
                     <div className="mt-0.5 text-[12px] text-tertiary-foreground">{c.category}</div>
                   </TableCell>
                   <TableCell className="num px-3 py-2.5 text-right align-top text-[13px] font-medium">{rupees(c.claim_value)}</TableCell>
                   <TableCell className="px-3 py-2.5 align-top"><StagePill stage={c.stage} /></TableCell>
                   <TableCell className="px-3 py-2.5 align-top"><Outcome c={c} /></TableCell>
-                  <TableCell className="px-3 py-2.5 align-top text-[13px]">{c.department ?? <span className="text-tertiary-foreground">—</span>}</TableCell>
+                  {depts ? <TableCell className="px-3 py-2.5 align-top text-[13px]">{c.department ?? ""}</TableCell> : null}
                   <TableCell className="px-3 py-2.5 align-top"><TatPill c={c} today={today} /></TableCell>
-                  <TableCell className="px-2 py-2.5 align-top text-tertiary-foreground">
-                    <ChevronRight className="size-4 transition-transform group-hover/row:translate-x-0.5" />
-                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

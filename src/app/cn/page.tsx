@@ -1,10 +1,8 @@
 import Link from "next/link";
-import { AlertTriangle, BadgeCheck, CircleDot, ClipboardCheck, Plus, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { ComplaintList } from "@/components/cn/ComplaintList";
 import { CnFilters } from "@/components/cn/CnFilters";
-import { StatCard } from "@/components/cn/ui";
 import { listComplaints, type Complaint } from "@/lib/cn/data";
 import { OPEN_STAGES, rupees, tatOf } from "@/lib/cn/sop";
 import { today } from "@/lib/dates";
@@ -25,7 +23,7 @@ const SOURCES: Record<string, { title: string; subtitle: string; test: (c: Compl
   d2c: { title: "Gaia app complaints", subtitle: "Complaints customers raised in the Gaia (D2C) app, through to the refund or rejection.", test: (c) => c.source === "d2c" },
   trade: {
     title: "Distributor & retailer complaints",
-    subtitle: "Complaints from the Gaia Distributors app (distributors and retailers) and those sales officers raised for them, through to the sales return, sales return or rejection.",
+    subtitle: "Complaints from the Gaia Distributors app (distributors and retailers) and those sales officers raised for them, through to the sales return or rejection.",
     test: (c) => c.source === "distributor" || c.source === "salesforce",
   },
   dashboard: { title: "Complaints registered in the office", subtitle: "Complaints entered here in the dashboard.", test: (c) => c.source === "dashboard" },
@@ -66,28 +64,28 @@ export default async function ComplaintsPage({ searchParams }: PageProps<"/cn">)
     <div className="flex flex-1 flex-col bg-background p-4 md:p-6">
       <div className="mx-auto w-full max-w-7xl space-y-5">
         <PageHeader
-          icon={ClipboardCheck}
           title={from?.title ?? "Complaints & sales returns"}
           subtitle={from?.subtitle ?? "Every sales return starts from a registered complaint, a root cause and a named owner."}
-          actions={<Link href="/cn/new" className={buttonVariants({ variant: "primary" })}><Plus className="size-4" /> Register complaint</Link>}
+          actions={<Link href="/cn/new" className={buttonVariants({ variant: "primary" })}>Register complaint</Link>}
         />
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard icon={CircleDot} label="Open complaints" value={String(open.length)} note={`${rupees(exposure)} claimed`} tone="info" />
-          <StatCard icon={AlertTriangle} label="Overdue" value={String(late.length)} note={late.length ? "Past the TAT of their stage" : "Everything on track"} tone={late.length ? "danger" : "success"} href={href("late")} />
-          <StatCard icon={BadgeCheck} label="Awaiting approval" value={String(toApprove.length)} note={rupees(toApprove.reduce((t, c) => t + (c.recommended_value ?? 0), 0))} tone="warning" href="/cn/approvals" />
-          <StatCard icon={Wallet} label="Awaiting posting" value={String(toPost.length)} note={rupees(toPost.reduce((t, c) => t + (c.approved_value ?? 0), 0))} tone="brand" href="/cn/finance" />
-        </div>
+        {/* four plain figures in one row, split by hairlines */}
+        <dl className="grid grid-cols-2 border-y border-border lg:grid-cols-4">
+          <Figure label="Open" value={open.length} note={`${rupees(exposure)} claimed`} />
+          <Figure label="Overdue" value={late.length} note={late.length ? "Past the TAT of their stage" : "Everything on track"} href={href("late")} alert={late.length > 0} />
+          <Figure label="Awaiting approval" value={toApprove.length} note={rupees(toApprove.reduce((t, c) => t + (c.recommended_value ?? 0), 0))} href="/cn/approvals" />
+          <Figure label="Awaiting posting" value={toPost.length} note={rupees(toPost.reduce((t, c) => t + (c.approved_value ?? 0), 0))} href="/cn/finance" />
+        </dl>
 
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-border px-1 lg:border-0">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <nav className="flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none] xl:border-0">
             {VIEWS.map((v) => {
               const on = v.key === view.key;
               return (
                 <Link key={v.key} href={href(v.key)} aria-current={on ? "page" : undefined}
                   className={cn(
-                    "relative flex shrink-0 items-center gap-1.5 px-3 py-2 text-[13px] font-medium transition-colors lg:rounded-md lg:py-1.5",
-                    on ? "text-foreground after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-foreground lg:bg-muted lg:after:hidden" : "text-tertiary-foreground hover:text-foreground",
+                    "relative flex shrink-0 items-center gap-1.5 px-3 py-2 text-[13px] font-medium transition-colors xl:rounded-md xl:py-1.5",
+                    on ? "text-foreground after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-foreground xl:bg-muted xl:after:hidden" : "text-tertiary-foreground hover:text-foreground",
                   )}>
                   {v.label}
                   <span className="num text-[11px] text-tertiary-foreground">{base.filter((c) => v.test(c, now)).length}</span>
@@ -102,4 +100,17 @@ export default async function ComplaintsPage({ searchParams }: PageProps<"/cn">)
       </div>
     </div>
   );
+}
+
+/** One figure of the row: label, number, a short note; a link where it opens a list. */
+function Figure({ label, value, note, href, alert }: { label: string; value: number; note: string; href?: string; alert?: boolean }) {
+  const body = (
+    <>
+      <dt className="text-[12px] text-tertiary-foreground">{label}</dt>
+      <dd className={cn("num mt-1 text-2xl font-semibold leading-none", alert ? "text-primary" : "text-foreground")}>{value}</dd>
+      <dd className="mt-1.5 truncate text-[12px] text-tertiary-foreground">{note}</dd>
+    </>
+  );
+  const cls = "block min-w-0 px-4 py-4 [&:not(:first-child)]:border-l border-border max-lg:[&:nth-child(3)]:border-l-0 max-lg:[&:nth-child(n+3)]:border-t";
+  return href ? <Link href={href} className={cn(cls, "hover:bg-muted/40")}>{body}</Link> : <div className={cls}>{body}</div>;
 }

@@ -1,8 +1,8 @@
 import * as React from "react";
 import type { LucideIcon } from "lucide-react";
-import { Check, Inbox } from "lucide-react";
+import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { STAGES, stageLabel, tatOf, tatText, type TatState } from "@/lib/cn/sop";
+import { STAGES, stageLabel, tatOf, tatText } from "@/lib/cn/sop";
 
 /*
  * Building blocks for the CN section, modelled on Supabase Studio: hairline
@@ -33,21 +33,17 @@ export function Pill({ tone = "neutral", dot = true, className, children }: {
   );
 }
 
-const STAGE_TONE: Record<string, Tone> = {
-  registered: "neutral", logged: "neutral", assigned: "info", rca_done: "info",
-  recommended: "warning", approved: "brand", posted: "brand", closed: "success", rejected: "danger",
-};
+/** Stage and TAT pills: Gaia navy on no background, as on App orders - the words carry the meaning. */
+const PLAIN = "border-border bg-transparent text-foreground";
 
-export const StagePill = ({ stage }: { stage: string }) => <Pill tone={STAGE_TONE[stage] ?? "neutral"}>{stageLabel(stage)}</Pill>;
-
-const TAT_TONE: Record<TatState, Tone> = { ok: "neutral", due: "warning", overdue: "warning", escalated: "danger", done: "neutral" };
+export const StagePill = ({ stage }: { stage: string }) => <Pill dot={false} className={PLAIN}>{stageLabel(stage)}</Pill>;
 
 /** Where a complaint stands against the TAT of the stage it is in. Quiet when all is well. */
 export function TatPill({ c, today }: { c: { stage: string; stage_on: string; tat_due: string | null }; today: string }) {
   const t = tatOf(c, today);
   if (t.state === "done") return <span className="text-tertiary-foreground">—</span>;
   if (t.state === "ok") return <span className="text-[12px] text-tertiary-foreground">On track</span>;
-  return <Pill tone={TAT_TONE[t.state]}>{tatText(t)}</Pill>;
+  return <Pill dot={false} className={cn(PLAIN, t.state === "escalated" && "font-semibold")}>{tatText(t)}</Pill>;
 }
 
 /** A bordered surface with an optional header row (title, description, actions) and footer. */
@@ -134,12 +130,14 @@ export function StatCard({ icon: Icon, label, value, note, tone = "neutral", hre
     : <div className={cls}>{body}</div>;
 }
 
-export function EmptyState({ icon: Icon = Inbox, title, children }: { icon?: LucideIcon; title: string; children?: React.ReactNode }) {
+export function EmptyState({ icon: Icon, title, children }: { icon?: LucideIcon; title: string; children?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-1 px-4 py-10 text-center">
-      <span className="mb-2 flex size-9 items-center justify-center rounded-full border border-border bg-muted/60 text-tertiary-foreground">
-        <Icon className="size-4" strokeWidth={1.5} />
-      </span>
+      {Icon ? (
+        <span className="mb-2 flex size-9 items-center justify-center rounded-full border border-border bg-muted/60 text-tertiary-foreground">
+          <Icon className="size-4" strokeWidth={1.5} />
+        </span>
+      ) : null}
       <p className="text-[13px] font-medium text-foreground">{title}</p>
       {children ? <p className="max-w-sm text-[12px] text-tertiary-foreground">{children}</p> : null}
     </div>
