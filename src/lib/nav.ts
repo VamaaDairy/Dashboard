@@ -77,9 +77,8 @@ const distAppOrders: NavItem = {
     { href: "/app-orders/notifications", key: "apporders", label: "Notifications" },
   ],
 };
-// The old ERP order lists (Primary: portal / my booking orders; Secondary: customer booking orders) are gone from the
-// sidebar: App orders classifies every order as distributor or retailer. What else they held stays here.
-const salesStock = orders("Sales & stock", Truck, ["fpsalesview", "fpsecondarysalesview", "stockView", "fpsalesreturnview", "collections", "task"]);
+// The old ERP order lists and its Sales & stock pages (primary / secondary sales, stock, sales returns, collections,
+// tasks) are gone from the sidebar: nothing is entered there. App orders classifies every order.
 // The Customer Master (/customers) is the one list of customers; the old Customer Masters screen
 // (/orders/distribution) sends people there.
 // One entry, the same wherever it shows (Masters, Distributor & Retail).
@@ -382,7 +381,7 @@ const WORKING: NavSection[] = [
       {
         label: "Orders",
         // complaints from the Distributors app and sales officers, through to the credit note, sales return or rejection
-        items: items(distAppOrders, salesStock, dash.distSales, { href: "/cn?source=trade", key: "cn", label: "Complaints", icon: ClipboardCheck }),
+        items: items(distAppOrders, dash.distSales, { href: "/cn?source=trade", key: "cn", label: "Complaints", icon: ClipboardCheck }),
       },
       {
         label: "Customers & products",
@@ -539,7 +538,7 @@ const WORKING: NavSection[] = [
         ],
       },
       { label: "Accounts", items: [dash.creditNotes, dash.cn] },
-      { label: "Distributor & retail orders", items: items(distAppOrders, salesStock) },
+      { label: "Distributor & retail orders", items: items(distAppOrders) },
       { label: "Distributor & retail masters", items: items(customerMaster, customerSetup, salesMasters) },
       { label: "Distributor & retail prices", items: [priceList] },
     ],
