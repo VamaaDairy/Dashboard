@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Pick } from "@/components/cn/fields";
 import { DEPARTMENTS } from "@/lib/cn/sop";
@@ -31,11 +30,10 @@ export function CnFilters() {
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
       <div className="relative sm:w-80">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-tertiary-foreground" />
         <Input
           value={q}
           placeholder="Search complaint, customer, invoice, product…"
-          className="h-9 border-border-control-hover bg-card pl-8 pr-8 md:h-8"
+          className="h-9 border-border-control-hover bg-card pr-14 md:h-8"
           onChange={(e) => {
             setQ(e.target.value);
             clearTimeout(timer.current);
@@ -44,8 +42,8 @@ export function CnFilters() {
         />
         {q ? (
           <button type="button" aria-label="Clear search" onClick={() => { setQ(""); push({ q: "" }); }}
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-tertiary-foreground hover:text-foreground">
-            <X className="size-3.5" />
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1 text-[12px] text-tertiary-foreground hover:text-foreground">
+            Clear
           </button>
         ) : null}
       </div>
