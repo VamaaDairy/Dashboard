@@ -252,10 +252,18 @@ export async function RouteSheet({ sp, mode }: { sp: SheetParams; mode: "mis" | 
             {table.length ? (
               <tfoot className="border-t-2 border-border bg-muted/40 font-semibold">
                 <tr>
-                  <td className="sticky left-0 z-10 bg-muted px-3 py-2">Total</td>
-                  {cols.map((c) => <td key={c.sku} className="num whitespace-nowrap border-l border-border px-3 py-2.5 text-right font-semibold"><Qty pieces={totals.get(c.sku) ?? 0} units={c.units} /></td>)}
-                  <td className="num whitespace-nowrap border-l border-border px-3 py-2 text-right">{kg(totalKg)}</td>
-                  <td className="num whitespace-nowrap px-3 py-2 text-right">{inr(totalValue)}</td>
+                  <td className="sticky left-0 z-10 bg-muted px-3 py-2 align-bottom">Total</td>
+                  {/* the product again at the bottom, as in the header: photo, name, size, and its total */}
+                  {cols.map((c) => (
+                    <td key={c.sku} className="min-w-20 border-l border-border px-2 py-2.5 text-right align-top">
+                      <div className="flex justify-end"><ProductThumb image={c.label.image} size={28} /></div>
+                      <div className="mt-1 text-xs font-medium text-muted-foreground">{c.name.replace(/^Gaia /, "")}</div>
+                      <div className="text-[11px] font-normal text-tertiary-foreground">{[c.label.qty, c.label.unit].filter(Boolean).join(" ") || "—"}</div>
+                      <div className="mt-1.5 text-sm font-semibold"><Qty pieces={totals.get(c.sku) ?? 0} units={c.units} /></div>
+                    </td>
+                  ))}
+                  <td className="num whitespace-nowrap border-l border-border px-3 py-2 text-right align-bottom">{kg(totalKg)}</td>
+                  <td className="num whitespace-nowrap px-3 py-2 text-right align-bottom">{inr(totalValue)}</td>
                 </tr>
               </tfoot>
             ) : null}
