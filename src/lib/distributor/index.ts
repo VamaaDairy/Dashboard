@@ -10,6 +10,7 @@ import { loadRecord, saveRecord } from "@/lib/masters/entity/service";
 import { MASTERS } from "@/lib/masters/schemas";
 import { issueInvoice } from "./invoice";
 import { packsFor, splitUnits, type Pack, type Units } from "./packs";
+import { wholePackSkus } from "@/lib/products/app-products";
 import { markDemandsOrdered } from "./demands";
 
 export { hashPin };
@@ -193,16 +194,19 @@ export const partyChannel = (login: DistLogin, firm: Pick<DistFirm, "channelCode
   login.kind === "retailer" || (firm.channelCode ?? "").toUpperCase() === "RT" ? "retail" : "distributor";
 
 /** The catalogue the retail app shows, priced at this distributor's dealer price. */
-export async function catalogFor(login: DistLogin, firmUid: string | undefined): Promise<Array<ShopProduct & { pack: Pack | null }> | null> {
+export async function catalogFor(login: DistLogin, firmUid: string | undefined): Promise<Array<ShopProduct & { pack: (Pack & { whole: boolean }) | null }> | null> {
   const firm = await firmAllowed(login, firmUid);
   if (!firm) return null;
   // the Product Master list for this app (Retail or Distributors), each product they have a price for
-  const [products, prices] = await Promise.all([listAllProducts(partyChannel(login, firm)), dealerPrices(firm.uid)]);
+  const channel = partyChannel(login, firm);
+  const [products, prices, whole] = await Promise.all([listAllProducts(channel), dealerPrices(firm.uid), wholePackSkus(channel)]);
   const packs = await packsFor(products.map((p) => p.sku));
   return products.flatMap((p) => {
     const dp = prices.get(p.sku);
-    // pack: { unit: "CRT", per: 24, base: "PCS" } when it can be ordered by the crate / box as well as by the piece
-    return dp && dp > 0 ? [{ ...p, price: dp, pack: packs.get(p.sku) ?? null }] : [];
+    const pack = packs.get(p.sku);
+    // pack: { unit: "CRT", per: 24, base: "PCS", whole: false } when it can be ordered by the crate / box as well as by
+    // the piece; whole: true when this list sells it by the whole crate / box only (no loose pieces)
+    return dp && dp > 0 ? [{ ...p, price: dp, pack: pack ? { ...pack, whole: whole.has(p.sku) } : null }] : [];
   });
 }
 
@@ -266,14 +270,15 @@ async function dealerPrices(firmUid: string, skus?: string[]): Promise<Map<strin
 }
 
 /** units: the split as ordered, e.g. { CRT: 2, PCS: 5 } (qty is always the total in pieces); null without a pack. */
-export type PricedLine = { uid: string; sku: string; mrp: number; dp: number; qty: number; units?: Units | null };
+export type PricedLine = { uid: string; sku: string; mrp: number; dp: number; qty: number; units?: Units | null; wholePacks?: boolean };
 
 /** Each line's split: [packs] (packs ordered, by SKU) where given, else whole packs that fit; none without a pack. */
 export async function withUnits(lines: PricedLine[], packs: Map<string, number>, keep?: Map<string, { qty: number; units: Units | null }>): Promise<PricedLine[]> {
   const defs = await packsFor(lines.map((l) => l.sku));
   return lines.map((l) => {
     const old = keep?.get(l.sku);
-    const given = packs.has(l.sku) ? packs.get(l.sku)! : old && old.qty === l.qty && old.units ? (old.units[defs.get(l.sku)?.unit ?? ""] ?? null) : null;
+    // sold by the whole pack only: always all packs (priceDistLines has checked the pieces make whole packs)
+    const given = l.wholePacks ? null : packs.has(l.sku) ? packs.get(l.sku)! : old && old.qty === l.qty && old.units ? (old.units[defs.get(l.sku)?.unit ?? ""] ?? null) : null;
     return { ...l, units: splitUnits(l.qty, defs.get(l.sku), given) };
   });
 }
@@ -286,10 +291,12 @@ export async function priceDistLines(
   channel: "retail" | "distributor", firmUid: string, merged: Map<string, number>,
 ): Promise<{ ok: true; lines: PricedLine[] } | { ok: false; error: string }> {
   const skus = [...merged.keys()];
-  const [listed, prices, prods] = await Promise.all([
+  const [listed, prices, prods, whole, packs] = await Promise.all([
     listAllProducts(channel),
     dealerPrices(firmUid, skus),
     query<{ uid: string; sku: string; mrp: number }>(`select uid, sku_code as sku, mrp from fp_product where sku_code = any($1) and active = 1`, [skus]),
+    wholePackSkus(channel, skus),
+    packsFor(skus),
   ]);
   const visible = new Set(listed.map((p) => p.sku));
   const byUid = new Map(prods.map((p) => [p.sku, p]));
@@ -298,7 +305,13 @@ export async function priceDistLines(
     const p = byUid.get(sku);
     const dp = prices.get(sku);
     if (!p || !visible.has(sku) || !dp || dp <= 0) return { ok: false, error: `${sku} is not available to order.` };
-    lines.push({ uid: p.uid, sku, mrp: Number(p.mrp), dp, qty });
+    // sold by the whole crate / box only: no loose pieces
+    const pack = whole.has(sku) ? packs.get(sku) : undefined;
+    if (pack && qty % pack.per !== 0) {
+      const name = listed.find((x) => x.sku === sku)?.name ?? sku;
+      return { ok: false, error: `${name} is sold by the ${pack.unit} only (${pack.per} ${pack.base} a ${pack.unit}), not in loose ${pack.base}.` };
+    }
+    lines.push({ uid: p.uid, sku, mrp: Number(p.mrp), dp, qty, ...(pack ? { wholePacks: true } : {}) });
   }
   return { ok: true, lines };
 }

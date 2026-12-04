@@ -4,6 +4,7 @@ import { one, query, tx } from "@/lib/db";
 import { PUBLIC_URL, photoUrlOf, type ShopProduct } from "@/lib/shop/catalog";
 import { displayName, shopCategory } from "@/lib/shop/pricing";
 import { qtyUnit } from "@/lib/products/qty-unit";
+import { packOf, type Pack } from "@/lib/distributor/packs";
 
 /**
  * Product Master for the apps: one product list per app channel (migration 068). D2C is the Gaia shop app,
@@ -73,6 +74,9 @@ interface Row {
   ownSize: string | null;
   ownCategory: string | null;
   visible: boolean;
+  wholePacks: boolean;
+  primaryUnit: unknown;
+  secondaryUnits: unknown;
   sort: number;
   mrp: number;
   description: string | null;
@@ -98,6 +102,10 @@ export interface AppProduct {
   own: { name: string | null; size: string | null; category: string | null };
   masterName: string;
   visible: boolean;
+  /** Its crate / box from the company Product Master (null: sold by the piece only). */
+  pack: Pack | null;
+  /** This list sells it by the whole [pack] only: no loose pieces (e.g. Rabdi by the box on the Distributors list). */
+  wholePacks: boolean;
   /** False when the product is switched off in the company Product Master (then no app shows it). */
   active: boolean;
   /** The one price: what the D2C app sells at, and the MRP every app shows. */
@@ -116,7 +124,8 @@ async function rows(channel: AppChannel, where = "true", params: unknown[] = [])
             nullif(trim(p.sku_size), '') as "masterSize",
             -- one name and size for a SKU in every app: the D2C list's (see src/lib/products/names.ts)
             nullif(trim(d.name), '') as "ownName", nullif(trim(d.size), '') as "ownSize",
-            nullif(trim(a.category), '') as "ownCategory", a.visible, a.sort, p.mrp::float as mrp,
+            nullif(trim(a.category), '') as "ownCategory", a.visible, a.whole_packs as "wholePacks",
+            p.primary_unit as "primaryUnit", p.secondary_units as "secondaryUnits", a.sort, p.mrp::float as mrp,
             nullif(trim(p.description), '') as description, coalesce(p.active, 0) = 1 and p.mrp > 0 as active,
             (select ${photo()} from fp_product_image i where i.product_uid = p.uid and i.archived_at is null order by i.imagesno nulls last limit 1) as image,
             coalesce((select array_agg(${photo()} order by i.imagesno nulls last) from fp_product_image i where i.product_uid = p.uid and i.archived_at is null), '{}') as images
@@ -141,6 +150,8 @@ const shape = (r: Row): AppProduct => {
     own: { name: r.ownName, size: r.ownSize, category: r.ownCategory },
     masterName: r.masterName,
     visible: r.visible,
+    pack: packOf(r.primaryUnit, r.secondaryUnits),
+    wholePacks: r.wholePacks,
     active: r.active,
     mrp: Number(r.mrp),
     description: r.description,
@@ -352,11 +363,11 @@ export async function addCategory(channel: AppChannel, name: string, who: string
 export async function updateProduct(
   channel: AppChannel,
   uid: string,
-  patch: { name?: string | null; size?: string | null; category?: string | null; visible?: boolean },
+  patch: { name?: string | null; size?: string | null; category?: string | null; visible?: boolean; wholePacks?: boolean },
   who: string,
 ): Promise<Result> {
-  const before = await one<{ name: string | null; size: string | null; category: string | null; visible: boolean }>(
-    `select name, size, category, visible from app_product where channel = $1 and product_uid = $2`,
+  const before = await one<{ name: string | null; size: string | null; category: string | null; visible: boolean; wholePacks: boolean }>(
+    `select name, size, category, visible, whole_packs as "wholePacks" from app_product where channel = $1 and product_uid = $2`,
     [channel, uid],
   );
   if (!before) return { ok: false, error: "That product is not on this list." };
@@ -372,10 +383,12 @@ export async function updateProduct(
     size: size === undefined ? before.size : size,
     category: category === undefined ? before.category : category,
     visible: patch.visible ?? before.visible,
+    // the shop app sells by the piece
+    wholePacks: channel === "d2c" ? false : patch.wholePacks ?? before.wholePacks,
   };
   await query(
-    `update app_product set name = $3, size = $4, category = $5, visible = $6, updated_at = now() where channel = $1 and product_uid = $2`,
-    [channel, uid, next.name, next.size, next.category, next.visible],
+    `update app_product set name = $3, size = $4, category = $5, visible = $6, whole_packs = $7, updated_at = now() where channel = $1 and product_uid = $2`,
+    [channel, uid, next.name, next.size, next.category, next.visible, next.wholePacks],
   );
   // a category used for the first time goes to the end of the category order
   if (next.category) {
@@ -386,9 +399,21 @@ export async function updateProduct(
       [channel, next.category],
     );
   }
-  const what = patch.visible !== undefined && Object.keys(patch).length === 1 ? (patch.visible ? "shown" : "hidden") : "edited";
+  const what = patch.visible !== undefined && Object.keys(patch).length === 1 ? (patch.visible ? "shown" : "hidden")
+    : patch.wholePacks !== undefined && Object.keys(patch).length === 1 ? (patch.wholePacks ? "sold by the whole pack only" : "sold by the pack or the piece")
+    : "edited";
   await audit(who, channel, uid, "update", `${label(channel)}: product ${what}`, before, next);
   return OK;
+}
+
+/** The SKUs this list sells by the whole crate / box only (no loose pieces). */
+export async function wholePackSkus(channel: AppChannel, skus?: string[]): Promise<Set<string>> {
+  const rows = await query<{ sku: string }>(
+    `select p.sku_code as sku from app_product a join fp_product p on p.uid = a.product_uid
+     where a.channel = $1 and a.whole_packs and ($2::text[] is null or p.sku_code = any($2))`,
+    [channel, skus ?? null],
+  );
+  return new Set(rows.map((r) => r.sku));
 }
 
 /** Puts company products on this list, at the end of their category, shown. */
