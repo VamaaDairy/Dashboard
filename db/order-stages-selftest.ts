@@ -14,7 +14,7 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
   const { one, query, pool } = await import("@/lib/db");
   const { placeDistOrder, catalogFor } = await import("@/lib/distributor");
   const { confirmOrders } = await import("@/lib/orders/direct");
-  const { createTrip, startTrip, finishStop, trackingOf } = await import("@/lib/dispatch");
+  const { acceptLoad, createTrip, startTrip, finishStop, trackingOf } = await import("@/lib/dispatch");
   const dist = (await one<{ uid: string; name: string }>(`select f.uid, f.name from fp_firm f join fp_channel ch on ch.uid = f.channel_uid where f.active = 1 and upper(ch.channel_code) <> 'RT' and ch.level > 1 order by f.name limit 1`))!;
   const buyer = { id: 0, kind: "distributor", firmUid: dist.uid, staffUid: null, name: dist.name, phone: "" } as const;
   const sku = (((await catalogFor(buyer as never, dist.uid)) ?? []) as Array<{ sku: string }>)[0].sku;
@@ -37,6 +37,10 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     if (!t.ok) throw new Error(t.error);
     tripId = t.id;
     check(JSON.stringify(await step()) === '["confirmed","confirmed"]', `on a planned trip, still confirmed (waiting to leave): ${await step()}`);
+    // the trip cannot start before its load is accepted at the plant
+    const early = await startTrip(rider, t.id, { lat: 21.18, lng: 82.13 });
+    check(!early.ok && /Accept the load/.test(early.ok ? "" : early.error), "a trip does not start before its load is accepted");
+    check((await acceptLoad(rider, t.id, [{ sku: "x", qty: 1 }])).ok, "the transporter accepts the load");
     const s1 = await startTrip(rider, t.id, { lat: 21.18, lng: 82.13 });
     check(s1.ok, "the transporter starts the trip");
     const stops = await query<{ id: number; order_uid: string; seq: number }>(`select id, order_uid, seq from dist_trip_stop where trip_id = $1 order by seq`, [t.id]);

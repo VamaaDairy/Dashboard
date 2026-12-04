@@ -150,6 +150,9 @@ export interface Trip {
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
+  /** the transporter accepted the load at the plant (the handover); null until then */
+  loadedAt: string | null;
+  loadedBy: string | null;
   stops: TripStop[];
   qty: number;
   total: number;
@@ -161,6 +164,7 @@ const PHOTO = `(select ${photoUrlOf("pi")} from fp_product_image pi where pi.pro
 const TRIP_SELECT = `
   select t.id, t.trip_date::text as date, t.route_id as "routeId", t.route_name as route, t.status, t.vehicle_no as "vehicleNo",
          t.notes, t.created_by as "createdBy", t.created_at as "createdAt", t.started_at as "startedAt", t.ended_at as "endedAt",
+         t.loaded_at as "loadedAt", t.loaded_by as "loadedBy",
          case when r.id is null then null else json_build_object('id', r.id, 'name', r.name, 'phone', r.phone, 'lat', r.lat, 'lng', r.lng, 'locationAt', r.location_at) end as transporter,
          coalesce((
            select json_agg(json_build_object(
@@ -318,6 +322,11 @@ export async function updateTrip(id: number, input: Omit<TripInput, "date" | "ro
       `update dist_trip set transporter_id = $2, vehicle_no = $3, notes = $4, route_name = coalesce($5, route_name), updated_at = now() where id = $1`,
       [id, input.transporterId, input.vehicleNo?.trim().toUpperCase() || tr.vehicle || null, input.notes?.trim().slice(0, 300) || null, input.routeName?.trim().slice(0, 80) || null],
     );
+    // different stops, a different load: it has to be accepted again
+    const had = (await c.query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1`, [id])).rows.map((x) => x.uid);
+    if (had.length !== uids.length || had.some((u) => !uids.includes(u))) {
+      await c.query(`update dist_trip set loaded_at = null, loaded_by = null, loaded = null where id = $1`, [id]);
+    }
     await c.query(`delete from dist_trip_stop where trip_id = $1 and not (order_uid = any($2::uuid[]))`, [id, uids]);
     let seq = 0;
     for (const uid of uids) {
@@ -376,9 +385,10 @@ export async function transporterTrips(riderId: number): Promise<Trip[]> {
 
 export async function startTrip(riderId: number, tripId: number, pos: Pos): Promise<Result> {
   const r = await tx(async (c) => {
-    const t = (await c.query<{ status: string; transporter_id: number | null }>(`select status, transporter_id from dist_trip where id = $1 for update`, [tripId])).rows[0];
+    const t = (await c.query<{ status: string; transporter_id: number | null; loaded_at: string | null }>(`select status, transporter_id, loaded_at from dist_trip where id = $1 for update`, [tripId])).rows[0];
     if (!t || t.transporter_id !== riderId) return { ok: false as const, error: "This trip is not yours." };
     if (t.status !== "planned") return { ok: false as const, error: t.status === "on_the_way" ? "The trip has already started." : `The trip is ${t.status}.` };
+    if (!t.loaded_at) return { ok: false as const, error: "Accept the load first: check that everything shown is on the vehicle." };
     // another trip still on the road must end first
     if ((await c.query(`select 1 from dist_trip where transporter_id = $1 and status = 'on_the_way'`, [riderId])).rows.length) {
       return { ok: false as const, error: "Finish your trip on the road first." };
@@ -402,6 +412,28 @@ export async function startTrip(riderId: number, tripId: number, pos: Pos): Prom
       : { title: `Order ${o.orderId} dispatched`, body: `The truck has left Gaia Plant, Tum Gaon: ${before} ${before === 1 ? "stop" : "stops"} before yours. Track it in the app.` };
   });
   return { ok: true };
+}
+
+/**
+ * The handover at the plant: the transporter accepts that the trip's load, as shown in the app, is on the vehicle. Kept
+ * with the trip (who, when, what) and in the audit log; from then the load is the transporter's. Only a planned trip.
+ */
+export async function acceptLoad(riderId: number, tripId: number, load: unknown): Promise<Result> {
+  return tx(async (c) => {
+    const t = (await c.query<{ status: string; transporter_id: number | null; loaded_at: string | null }>(
+      `select status, transporter_id, loaded_at from dist_trip where id = $1 for update`, [tripId])).rows[0];
+    if (!t || t.transporter_id !== riderId) return { ok: false as const, error: "This trip is not yours." };
+    if (t.status !== "planned") return { ok: false as const, error: "The load can only be accepted before the trip starts." };
+    if (t.loaded_at) return { ok: true as const };
+    const name = (await c.query<{ name: string }>(`select name from shop_rider where id = $1`, [riderId])).rows[0]?.name ?? "Transporter";
+    const snapshot = JSON.stringify(Array.isArray(load) ? load.slice(0, 300) : []);
+    await c.query(`update dist_trip set loaded_at = now(), loaded_by = $2, loaded = $3::jsonb, updated_at = now() where id = $1`, [tripId, name, snapshot]);
+    await c.query(
+      `insert into master_audit (actor, slug, record_id, action, summary, before, after) values ($1, 'tripLoad', $2, 'update', 'Load accepted at the plant', null, $3::jsonb)`,
+      [`${name} (Gaia Delivery app)`, String(tripId), snapshot],
+    );
+    return { ok: true as const };
+  });
 }
 
 /** One stop done: delivered (who received it) or not delivered (why). */
