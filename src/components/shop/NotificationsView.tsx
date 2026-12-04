@@ -7,13 +7,14 @@ import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
 import { query } from "@/lib/db";
 import { pushConfigured } from "@/lib/push/fcm";
-import { LOG_WHERE, PARTNER_LOG_PREFIX, type NotifyApp } from "@/lib/push/audiences";
+import { LOG_WHERE, PARTNER_LOG_PREFIX, SALESFORCE_LOG_PREFIX, type NotifyApp } from "@/lib/push/audiences";
 
 interface LogRow { id: number; audience: string; title: string; body: string; sent: number; failed: number; sentBy: string | null; at: string }
 
 const PAGE: Record<NotifyApp, { title: string; key: string; back: { href: string; label: string } }> = {
   d2c: { title: "D2C app notifications", key: "shop", back: { href: "/shop-orders", label: "D2C orders" } },
   partner: { title: "Distributor & retailer app notifications", key: "apporders", back: { href: "/app-orders/distributors", label: "App orders" } },
+  salesforce: { title: "Salesforce app notifications", key: "salesforce", back: { href: "/salesforce", label: "Sales team" } },
 };
 
 /** One app's push notifications: the send form and what was sent before. */
@@ -32,7 +33,9 @@ export async function NotificationsView({ app }: { app: NotifyApp }) {
   const count = (w: string) => devices.find((d) => d.who === w)?.n ?? 0;
   const subtitle = app === "d2c"
     ? `Push to the Gaia D2C app and the delivery riders. Phones registered: ${count("customer")} customers, ${count("rider")} riders.`
-    : `Push to the Gaia distributor / retailer app. Phones registered: ${count("distributor")} distributors, ${count("retailer")} retailers.`;
+    : app === "salesforce"
+      ? `Push to the Gaia Salesforce app, and every order and complaint notice it sent on its own. Phones registered: ${count("staff") + count("salesman")}.`
+      : `Push to the Gaia distributor / retailer app. Phones registered: ${count("distributor")} distributors, ${count("retailer")} retailers.`;
 
   return (
     <div className="flex flex-1 flex-col bg-background p-4 md:p-6">
@@ -60,9 +63,9 @@ export async function NotificationsView({ app }: { app: NotifyApp }) {
               ) : log.map((r) => (
                 <tr key={r.id} className="border-t border-border align-top">
                   <td className="whitespace-nowrap px-3 py-2">{r.at}</td>
-                  <td className="px-3 py-2">{r.audience.replace(PARTNER_LOG_PREFIX, "")}</td>
+                  <td className="px-3 py-2">{r.audience.replace(PARTNER_LOG_PREFIX, "").replace(SALESFORCE_LOG_PREFIX, "")}</td>
                   <td className="px-3 py-2"><div className="font-medium">{r.title}</div><div className="text-muted-foreground">{r.body}</div></td>
-                  <td className="whitespace-nowrap px-3 py-2">{r.sent} sent{r.failed ? `, ${r.failed} failed` : ""}</td>
+                  <td className="whitespace-nowrap px-3 py-2">{r.sent + r.failed === 0 ? <span className="text-muted-foreground">No phone signed in</span> : `${r.sent} sent${r.failed ? `, ${r.failed} failed` : ""}`}</td>
                   <td className="px-3 py-2 text-muted-foreground">{r.sentBy}</td>
                 </tr>
               ))}
