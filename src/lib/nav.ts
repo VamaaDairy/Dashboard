@@ -13,6 +13,7 @@ import {
   Archive, BadgePercent, BarChart3, Beaker, Bike, Boxes, CalendarDays, ClipboardCheck, Contact, Cylinder, Database, Droplets, Factory,
   Briefcase, FileClock, Fuel, HardHat, Home, MapPinned, MessageCircle, Network, Package, PackageCheck, PackageSearch,
   ReceiptText, Route, Scale, Settings2, ShoppingBag, Smartphone, Star, Store, Tags, Target, Truck, UserPlus, Users, Wallet, Warehouse, Waypoints, Zap,
+  Bell,
 } from "lucide-react";
 import ordersSidebar from "@/lib/orders/sidebar.json";
 import unbuilt from "@/lib/nav-unbuilt.json";
@@ -426,6 +427,12 @@ const WORKING: NavSection[] = [
         items: [
           { href: "/salesforce/sales", key: "salesforce", label: "Sales", icon: BarChart3 },
           { href: "/salesforce/targets", key: "salesforce.targets", label: "Targets", icon: Target },
+        ],
+      },
+      {
+        label: "App",
+        items: [
+          { href: "/salesforce/notifications", key: "salesforce", label: "Notifications", icon: Bell },
         ],
       },
     ],

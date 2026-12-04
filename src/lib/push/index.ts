@@ -139,14 +139,30 @@ export async function notifySubscription(customerId: number, event: keyof typeof
 }
 
 /** Pushes to an employee's phone(s) in the Gaia Salesforce app, by their staff record. Never throws. */
+/** Pushes to every phone one employee has signed in to the Salesforce app with: Employee (emp_login) or Sales team (a dist_login of kind salesman). */
+export async function staffPush(staffUid: string, m: PushMessage): Promise<{ sent: number; failed: number }> {
+  const out = { sent: 0, failed: 0 };
+  const add = (r: { sent: number; failed: number }) => { out.sent += r.sent; out.failed += r.failed; };
+  const logins = await query<{ id: number }>(`select id from emp_login where staff_uid = $1 and active`, [staffUid]);
+  for (const l of logins) add(await pushToRole("staff", l.id, m));
+  const team = await query<{ id: number }>(`select id from dist_login where staff_uid = $1 and kind = 'salesman' and active`, [staffUid]);
+  for (const l of team) add(await pushToRole("distributor", l.id, m, "salesman"));
+  return out;
+}
+
+/**
+ * Tells one employee (a sales officer) in the Salesforce app, and logs it for Salesforce > Notifications - with how many
+ * phones it reached, so "no phone signed in" shows. Never throws.
+ */
 export async function notifyStaff(staffUid: string | null | undefined, m: PushMessage): Promise<void> {
   if (!staffUid) return;
   try {
-    // the Salesforce app signs an officer in two ways: Employee (emp_login) or Sales team (a dist_login of kind salesman)
-    const logins = await query<{ id: number }>(`select id from emp_login where staff_uid = $1 and active`, [staffUid]);
-    for (const l of logins) await pushToRole("staff", l.id, m);
-    const team = await query<{ id: number }>(`select id from dist_login where staff_uid = $1 and kind = 'salesman' and active`, [staffUid]);
-    for (const l of team) await pushToRole("distributor", l.id, m, "salesman");
+    const r = await staffPush(staffUid, m);
+    await query(
+      `insert into push_log (audience, title, body, sent, failed, sent_by)
+       select 'Salesforce app: ' || trim(concat_ws(' ', first_name, last_name)), $2, $3, $4, $5, 'Automatic' from fp_staff where uid = $1`,
+      [staffUid, m.title, m.body ?? "", r.sent, r.failed],
+    );
   } catch (e) {
     console.error("[push] staff notify failed:", e);
   }

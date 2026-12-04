@@ -42,8 +42,8 @@ export function NotificationForm({ app }: { app: NotifyApp }) {
     });
   }
 
-  const who = app === "d2c" ? "Customer" : "Distributor or retailer";
-  const show = (r: Recipient) => `${r.name} (${r.kind ? `${r.kind}, ` : ""}${r.phone})`;
+  const who = app === "d2c" ? "Customer" : app === "salesforce" ? "Sales officer / employee" : "Distributor or retailer";
+  const show = (r: Recipient) => r.phone || r.kind ? `${r.name} (${r.kind ? `${r.kind}${r.phone ? ", " : ""}` : ""}${r.phone})` : r.name;
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -69,7 +69,7 @@ export function NotificationForm({ app }: { app: NotifyApp }) {
         ) : null}
       </div>
       <label className="block space-y-1 text-[12px] text-muted-foreground">Title
-        <input className={box} maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={app === "d2c" ? "e.g. Fresh paneer is back" : "e.g. New scheme on curd this week"} />
+        <input className={box} maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={app === "d2c" ? "e.g. Fresh paneer is back" : app === "salesforce" ? "e.g. Beat meeting at 10 am tomorrow" : "e.g. New scheme on curd this week"} />
       </label>
       <label className="block space-y-1 text-[12px] text-muted-foreground">Message
         <textarea className={box} rows={3} maxLength={300} value={body} onChange={(e) => setBody(e.target.value)} placeholder="What should the phone show?" />
