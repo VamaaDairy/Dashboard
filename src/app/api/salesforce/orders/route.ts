@@ -3,7 +3,8 @@ import { fail, readJson, tooMany } from "@/lib/shop/api";
 import { listDistOrders, MAX_LINE_QTY, placeDistOrder } from "@/lib/distributor";
 import { ownsOpenVisit, sfFromRequest } from "@/lib/salesforce";
 import { appOrderExtras } from "@/lib/orders/direct";
-import { trackingOf } from "@/lib/dispatch";
+import { plant, trackingOf } from "@/lib/dispatch";
+import { query } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +17,18 @@ export async function GET(req: NextRequest) {
   const login = await sfFromRequest(req);
   if (!login) return fail(401, "Please sign in again.");
   const orders = await listDistOrders(login);
-  const [extras, road] = await Promise.all([
+  const firms = [...new Set(orders.map((o) => o.firmUid).filter((u): u is string => !!u))];
+  const [extras, road, pins] = await Promise.all([
     appOrderExtras(orders.map((o) => o.uid), { kind: "salesman", name: login.name }),
     trackingOf(orders.map((o) => o.uid)),
+    // the party's pin, for the delivery map (only a real one in India)
+    query<{ uid: string; lat: number; lng: number }>(
+      `select uid, latitude::float as lat, longitude::float as lng from fp_firm
+        where uid = any($1) and latitude::float between 6 and 37 and longitude::float between 68 and 98`,
+      [firms],
+    ),
   ]);
+  const pin = new Map(pins.map((p) => [p.uid, { lat: p.lat, lng: p.lng }]));
   return NextResponse.json({
     // the delivery code is the buyer's to give the transporter, not the officer's
     orders: orders.map(({ uid, deliveryCode: _code, ...o }) => ({
@@ -27,6 +36,9 @@ export async function GET(req: NextRequest) {
       ...(extras.get(uid) ?? { deliveryDate: null, editableUntil: null, history: [] }),
       // where it is on its road: placed, confirmed, dispatched, out_for_delivery, delivered, not_delivered, cancelled
       step: road.get(uid)?.step ?? "placed",
+      // the whole road as the buyer's app sees it: trip, truck, stops before, who received it
+      tracking: road.get(uid) ?? { stage: "placed", step: "placed", from: plant(), trip: null },
+      partyAt: (o.firmUid && pin.get(o.firmUid)) || null,
     })),
   });
 }

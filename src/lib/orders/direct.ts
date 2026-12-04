@@ -290,14 +290,19 @@ export async function confirmOrders(uids: string[], who: Actor): Promise<{ confi
 
 /** Cancels a pending order, by the office (reason required) or by the buyer before the cutoff. */
 export async function cancelOrder(uid: string, who: Actor, reason: string): Promise<DeskResult> {
-  const why = reason.trim() || (who.kind === "app" ? "Cancelled by the buyer" : "");
+  const bySalesman = / \(salesman\)$/.test(who.name);
+  const why = reason.trim() || (who.kind === "app" ? (bySalesman ? "Cancelled by the sales officer" : "Cancelled by the buyer") : "");
   const r = await decideOrder(uid, "cancel", who.name, why);
   if (!r.ok) return r;
   await tx((c) => event(c, uid, "cancelled", who, why));
   const o = await one<{ orderId: number }>(`select order_id as "orderId" from fp_booking_order where uid = $1`, [uid]);
+  const officer = /^(.*) \(salesman\)$/.exec(who.name)?.[1];
   if (who.kind === "office") {
     await tellBuyer(uid, `Order #${o?.orderId} cancelled`, why);
     await tellOfficer(uid, `Order #${o?.orderId} cancelled`, why);
+  } else if (officer) {
+    // the party's sales officer cancelled it from the Salesforce app: the buyer hears
+    await tellBuyer(uid, `Order #${o?.orderId} cancelled by Sales officer ${officer}`, why);
   } else {
     // the buyer cancelled it: the sales officer who booked it hears
     await tellOfficers([uid], (x) => ({ title: `Order #${x.orderId} cancelled by ${x.party}`, body: why }));
@@ -412,8 +417,7 @@ export async function editOrderFromApp(login: DistLogin, orderId: number, lines:
 }
 
 export async function cancelOrderFromApp(login: DistLogin, orderId: number, reason?: string): Promise<DeskResult> {
-  // the buyer (or the office) cancels; a sales officer changes the order instead
-  if (login.kind === "salesman") return { ok: false, error: "Only the distributor or Gaia can cancel an order." };
+  // the buyer, or the party's sales officer (an order of one of their parties), cancels before the cutoff
   const o = await appOrder(login, orderId);
   if (!o) return { ok: false, error: "Order not found." };
   if (!o.open) return { ok: false, error: closed };

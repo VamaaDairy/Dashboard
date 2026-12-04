@@ -61,8 +61,8 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     // 4. limits
     const s1 = await editOrderFromApp(stranger as never, o1.orderId, new Map([[a, 1]]));
     check(!s1.ok, "another officer (not their party) cannot change it");
-    const c1 = await cancelOrderFromApp(so as never, o1.orderId);
-    check(!c1.ok, "the sales officer cannot cancel; the buyer or Gaia does");
+    const c0 = await cancelOrderFromApp(stranger as never, o1.orderId);
+    check(!c0.ok, "another officer (not their party) cannot cancel it");
     // 5. a retailer's order booked by the officer stays at the retail price when changed
     if (retail) {
       const rcat = ((await catalogFor({ ...buyer, kind: "retailer", firmUid: retail.uid } as never, retail.uid)) ?? []) as Array<{ sku: string }>;
@@ -78,6 +78,13 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
         } else console.log("SKIP  retailer order:", o3.error);
       } else console.log("SKIP  no retail-priced product locally");
     } else console.log("SKIP  no retailer locally");
+    // 6. the party's own sales officer cancels the order; the cancel is in its history under their name
+    const c1 = await cancelOrderFromApp(so as never, o1.orderId, "party closed today");
+    check(c1.ok, `the sales officer cancels an open order of their party (${c1.ok ? "" : c1.error})`);
+    const gone = (await appOrderExtras([uid1])).get(uid1)!;
+    check(gone.history.some((e) => e.action === "cancelled" && e.actor === "Sales officer Test Officer"), "the buyer sees it was cancelled by the sales officer");
+    const again = await cancelOrderFromApp(so as never, o1.orderId);
+    check(!again.ok, "a cancelled order cannot be cancelled again");
   } finally {
     const uids = (await query<{ uid: string }>(`select uid from fp_booking_order where order_id = any($1)`, [made])).map((r) => r.uid);
     await query(`delete from dist_order_event where order_uid = any($1::uuid[])`, [uids]);
