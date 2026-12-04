@@ -32,14 +32,15 @@ export function OrderDecision({ id, orderId, decide = decideOrderAction, size = 
     });
   };
 
-  const btn = `${size === "md" ? "h-9 px-4 text-sm" : "h-7 px-2.5 text-xs"} rounded-md font-semibold disabled:opacity-50`;
+  // both plain: an outline in the text colour, no green or red
+  const btn = `${size === "md" ? "h-9 px-4 text-sm" : "h-7 px-2.5 text-xs"} rounded-md border border-border bg-transparent font-medium text-foreground hover:bg-muted disabled:opacity-50`;
   return (
     <div className="flex items-center justify-end gap-1.5">
       {error ? <span className="max-w-48 text-xs text-destructive">{error}</span> : null}
-      <button type="button" disabled={pending} onClick={() => run("confirm")} className={`${btn} bg-primary text-primary-foreground hover:opacity-90`}>
+      <button type="button" disabled={pending} onClick={() => run("confirm")} className={btn}>
         Confirm
       </button>
-      <button type="button" disabled={pending} onClick={() => run("cancel")} className={`${btn} border border-destructive/40 text-destructive hover:bg-destructive/10`}>
+      <button type="button" disabled={pending} onClick={() => run("cancel")} className={btn}>
         Cancel
       </button>
     </div>

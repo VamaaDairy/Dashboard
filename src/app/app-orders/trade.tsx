@@ -207,8 +207,8 @@ export async function TradeOrderPage({ kind, uid }: { kind: TradeKind; uid: stri
                           <td className="num px-4 py-2.5">{l.packQty ?? "—"}</td>
                           <td className="px-4 py-2.5">{l.unit ?? "—"}</td>
                           <td className="num px-4 py-2.5 text-right">
-                            {qty(l.qty)}
-                            {l.split ? <div className="text-[11px] font-semibold text-muted-foreground">{l.split}</div> : null}
+                            {/* ordered in crates / boxes: the crates big, the pieces in all small */}
+                            {l.split ? <>{l.split}<div className="text-[11px] font-semibold text-muted-foreground">{qty(l.qty)} pcs</div></> : qty(l.qty)}
                           </td>
                           <td className="num px-4 py-2.5 text-right">
                             {l.free ? <span className="font-semibold">Free</span> : rupees(l.rate)}

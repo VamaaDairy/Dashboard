@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 
 /**
  * Book an order on behalf of one of the officer's parties (distributor, super stockist, MFS, institution, PT or
- * retailer), at that party's own prices. Body: { firmUid, visitId?, notes?, lines: [{ sku, qty }] }.
+ * retailer), at that party's own prices. Body: { firmUid, visitId?, notes?, lines: [{ sku, qty, packs? }] }.
  * A visit is optional: when one is given it must be the officer's open visit, and the order is linked to it.
  */
 export async function POST(req: NextRequest) {
@@ -46,8 +46,13 @@ export async function POST(req: NextRequest) {
   if (visitId !== null && (Number.isNaN(visitId) || !(await ownsOpenVisit(login.staffUid, visitId)))) {
     return fail(400, "That store visit is no longer open. Check in again, or book the order without a visit.");
   }
-  const lines = b.lines.map((l) => ({ sku: String((l as { sku?: unknown })?.sku ?? ""), qty: Number((l as { qty?: unknown })?.qty) }));
+  // qty: the pieces in all; packs (optional): how many of them were ordered as whole crates / boxes
+  const lines = b.lines.map((l) => {
+    const x = l as { sku?: unknown; qty?: unknown; packs?: unknown };
+    return { sku: String(x?.sku ?? ""), qty: Number(x?.qty), packs: x?.packs === undefined || x?.packs === null ? null : Number(x.packs) };
+  });
   if (lines.some((l) => !l.sku || !Number.isInteger(l.qty) || l.qty < 1 || l.qty > MAX_LINE_QTY)) return fail(400, "Check the quantities.");
+  if (lines.some((l) => l.packs !== null && (!Number.isInteger(l.packs) || l.packs < 0 || l.packs > l.qty))) return fail(400, "Check the quantities.");
   const r = await placeDistOrder(login, {
     firmUid: b.firmUid, visitId, notes: typeof b.notes === "string" ? b.notes : null, lines,
   });
