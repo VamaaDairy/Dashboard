@@ -15,7 +15,7 @@ import { decideAppOrderAction } from "./actions";
 import { confirmSelectedAction } from "./edit-actions";
 import { BulkConfirm, OrderEditor, ReopenButton } from "./order-editor";
 import { cutoffFor, orderableProducts, orderEvents } from "@/lib/orders/direct";
-import { Field, Filters, ManagedBy, StepPill, TradeStatus, dateOnly, placedVia, qty, when } from "./parts";
+import { Field, Filters, ManagedBy, PLAIN_PILL, StepPill, TradeStatus, dateOnly, placedVia, qty, when } from "./parts";
 import { ROAD, STEP_LABEL, trackingOf, type OrderTracking } from "@/lib/dispatch";
 
 /** The Retailers and Distributors pages are the same apart from who the buyer is. */
@@ -159,7 +159,7 @@ export async function TradeOrderPage({ kind, uid }: { kind: TradeKind; uid: stri
           title={`Order #${o.orderId}`}
           subtitle={
             <span className="flex flex-wrap items-center gap-2">
-              <Pill tone="neutral" dot={false}>{t.one}</Pill>
+              <Pill tone="neutral" dot={false} className={PLAIN_PILL}>{t.one}</Pill>
               <StepPill step={road?.step ?? "placed"} />
               <span className="text-[12px]">Placed {when(o.placedAt)} · {placedVia(o)}</span>
             </span>
