@@ -34,26 +34,34 @@ const LIVE: Record<PushRole, string> = {
   distributor: `select d.token from push_device d
                   join dist_login l on l.id = d.owner_id and l.active
                   join dist_session s on s.login_id = l.id and encode(sha256(convert_to(s.token, 'UTF8')), 'hex') = d.session_hash
-                 where d.role = 'distributor' and ($1::int is null or d.owner_id = $1) and ($2::text is null or l.kind = $2)`,
+                 where d.role = 'distributor' and ($1::int is null or d.owner_id = $1)
+                   -- a sales officer's Sales team sign-in hears only what is meant for them (notifyStaff), never the
+                   -- distributors' and retailers' messages
+                   and (l.kind = $2 or ($2::text is null and l.kind <> 'salesman'))`,
   staff: `select d.token from push_device d
             join emp_login l on l.id = d.owner_id and l.active
             join emp_session s on s.login_id = l.id and encode(sha256(convert_to(s.token, 'UTF8')), 'hex') = d.session_hash
            where d.role = 'staff' and ($1::int is null or d.owner_id = $1)`,
 };
 
+/** The phones live for one account (or a whole role), as pushToRole sends to them. */
+export async function liveTokens(role: PushRole, ownerId: number | null, loginKind?: "distributor" | "retailer" | "salesman"): Promise<string[]> {
+  const rows = await query<{ token: string }>(LIVE[role], role === "distributor" ? [ownerId, loginKind ?? null] : [ownerId]);
+  return [...new Set(rows.map((r) => r.token))];
+}
+
 /**
  * Pushes to every live phone of one account, or - with a null owner - of every account of that role. Never throws.
  * For the distributor role, `loginKind` narrows it to distributor or retailer sign-ins (both use that app).
  */
 export async function pushToRole(
-  role: PushRole, ownerId: number | null, m: PushMessage, loginKind?: "distributor" | "retailer",
+  role: PushRole, ownerId: number | null, m: PushMessage, loginKind?: "distributor" | "retailer" | "salesman",
 ): Promise<{ sent: number; failed: number }> {
   const out = { sent: 0, failed: 0 };
   if (!pushConfigured()) return out;
   try {
-    const rows = await query<{ token: string }>(LIVE[role], role === "distributor" ? [ownerId, loginKind ?? null] : [ownerId]);
     await Promise.all(
-      [...new Set(rows.map((r) => r.token))].map(async (token) => {
+      (await liveTokens(role, ownerId, loginKind)).map(async (token) => {
         const r = await sendPush({ token }, m);
         if (r === "sent") out.sent++;
         else out.failed++;
@@ -134,8 +142,11 @@ export async function notifySubscription(customerId: number, event: keyof typeof
 export async function notifyStaff(staffUid: string | null | undefined, m: PushMessage): Promise<void> {
   if (!staffUid) return;
   try {
+    // the Salesforce app signs an officer in two ways: Employee (emp_login) or Sales team (a dist_login of kind salesman)
     const logins = await query<{ id: number }>(`select id from emp_login where staff_uid = $1 and active`, [staffUid]);
     for (const l of logins) await pushToRole("staff", l.id, m);
+    const team = await query<{ id: number }>(`select id from dist_login where staff_uid = $1 and kind = 'salesman' and active`, [staffUid]);
+    for (const l of team) await pushToRole("distributor", l.id, m, "salesman");
   } catch (e) {
     console.error("[push] staff notify failed:", e);
   }
