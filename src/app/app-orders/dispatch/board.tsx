@@ -227,6 +227,7 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-x-3 text-[12px] text-muted-foreground">
                   <span>{done}/{t.stops.length} stops done</span>
+                  {t.status === "planned" ? <span className={t.loadedAt ? "text-foreground" : ""}>{t.loadedAt ? `Load accepted ${time(t.loadedAt)}${t.loadedBy ? ` by ${t.loadedBy}` : ""}` : "Load not accepted yet"}</span> : null}
                   {t.startedAt ? <span>Left {time(t.startedAt)}</span> : null}
                   {t.endedAt ? <span>Back {time(t.endedAt)}</span> : null}
                 </div>
