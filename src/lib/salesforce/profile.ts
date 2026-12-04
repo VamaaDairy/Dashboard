@@ -1,6 +1,6 @@
 import "server-only";
 import { one, query } from "@/lib/db";
-import { trail, type TrailPoint } from "@/lib/employee/admin";
+import { trail, type TrailPoint, type TrailVisit } from "@/lib/employee/admin";
 import { walkedOn } from "@/lib/salesforce";
 import { IS_SALES } from "@/lib/salesforce/targets";
 
@@ -148,6 +148,8 @@ export interface SalesDay {
   punchOut: { at: string; lat: number | null; lng: number | null } | null;
   points: TrailPoint[];
   km: number;
+  /** every outlet visit of the day, in the order they were made (at the store's saved spot), with what was ordered on it */
+  visits: TrailVisit[];
   parties: DayParty[];
   /** visits to customers not assigned to them (another officer's, or no officer) */
   otherVisits: Array<{ name: string; inAt: string; verified: boolean }>;
@@ -224,6 +226,7 @@ export async function salesDay(staffUid: string, date: string | null, withRetail
     punchOut: sd?.ended_at ? { at: iso(sd.ended_at)!, lat: sd.end_lat, lng: sd.end_lng } : null,
     points: t.points,
     km: km(t.points),
+    visits: t.visits,
     parties: out,
     otherVisits: visits.filter((v) => !v.mine).map((v) => ({ name: v.name, inAt: iso(v.in_at)!, verified: v.verified })),
   };
