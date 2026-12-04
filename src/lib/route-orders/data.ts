@@ -1,5 +1,6 @@
 import "server-only";
 import { one, query, tx } from "@/lib/db";
+import { packOf } from "@/lib/distributor/packs";
 import { balanced, buildDrafts, onPrimaryBatch, type Bill, type BillInputLine, type BillParty, type BillProduct, type DraftBill } from "./calc";
 
 export const CHANNELS = ["GT", "MFS", "Institutional", "ATP", "Bulk", "Online", "Other"] as const;
@@ -37,6 +38,9 @@ export interface DayLine extends BillInputLine {
   onTrip: boolean;
   /** MIS has sent it to Logistics: fixed, nobody changes it */
   sent: boolean;
+  /** what the pack and a piece are called (Product Master): CRT / BOX ..., PCS / JAR ...; packUnit null when sold by the piece */
+  packUnit: string | null;
+  baseUnit: string;
 }
 
 /** Which of an order's two dates a day's sheet goes by. */
@@ -60,7 +64,7 @@ const PRODUCT_OF_SKU = `left join route_order_product rp on rp.active and rp.sku
  * delivery date (the day the goods go out); with by = "order", the day they were ordered.
  */
 export async function dayLines(date: string, by: DateBy = "delivery"): Promise<DayLine[]> {
-  return query<DayLine>(
+  const rows = await query<Omit<DayLine, "packUnit" | "baseUnit"> & { primaryUnit: unknown; secondaryUnits: unknown }>(
     `select b.uid as "orderUid", b.order_id as "orderId", b.status, f.uid as "firmUid", f.name as "firmName",
             to_char(${ORDER_DAY}, 'YYYY-MM-DD') as "orderDate", to_char(${DELIVERY_DAY}, 'YYYY-MM-DD') as "deliveryDate",
             exists (select 1 from dist_trip_stop ts where ts.order_uid = b.uid) as "onTrip",
@@ -68,7 +72,7 @@ export async function dayLines(date: string, by: DateBy = "delivery"): Promise<D
             (b.app_kind = 'retailer' or coalesce(ch.channel_code, '') = 'RT') as retail,
             -- the company's channel is CMP (level 1); CO kept for older data
             (sup.uid is null or coalesce(sc.channel_code, '') in ('CMP', 'CO') or coalesce(sc.level, 9) <= 1) as ours,
-            p.sku_code as sku, p.sku_name as "skuName", i.quantity::float as qty, i.selling_price::float as rate, i.total_cost::float as amount,
+            p.sku_code as sku, p.sku_name as "skuName", p.primary_unit as "primaryUnit", p.secondary_units as "secondaryUnits", i.quantity::float as qty, i.selling_price::float as rate, i.total_cost::float as amount,
             r.name as "routeName", bill.voucher_no as "voucherNo",
             -- the Tally names are the masters' (Customer Master, Product Master), the route sheet's where those have none
             -- a customer not on the route sheet is billed from the Customer Master when it has a Tally name (no route)
@@ -106,6 +110,11 @@ export async function dayLines(date: string, by: DateBy = "delivery"): Promise<D
      order by i.order_item_number`,
     [date],
   );
+  return rows.map(({ primaryUnit, secondaryUnits, ...l }) => {
+    const pack = packOf(primaryUnit, secondaryUnits);
+    const base = typeof primaryUnit === "string" && primaryUnit.trim() ? primaryUnit.trim().toUpperCase() : "PCS";
+    return { ...l, packUnit: pack?.unit ?? null, baseUnit: pack?.base ?? base };
+  });
 }
 
 export type BuyerFilter = "all" | "distributors" | "retailers" | (typeof CHANNELS)[number];
