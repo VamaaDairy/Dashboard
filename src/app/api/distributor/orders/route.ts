@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
  * editableUntil (ISO time, or null when the buyer can no longer change it) and history (placed / edited by Gaia /
  * confirmed ..., with what changed) and tracking: { stage: placed | confirmed | dispatched | delivered | not_delivered |
  * cancelled, trip: { route, vehicleNo, transporter, truck (live position while on the way), stopsBefore, stop } | null },
- * and deliveryCode: the 4-digit code to give the transporter at delivery (null once delivered or cancelled).
+ * and deliveryCode: the 4-digit code to give the transporter at delivery, only once the order is out for delivery
+ * (its stop is the truck's next one); null before, and once delivered or cancelled.
  */
 export async function GET(req: NextRequest) {
   const login = await distFromRequest(req);
@@ -19,11 +20,15 @@ export async function GET(req: NextRequest) {
   const orders = await listDistOrders(login);
   const [extras, tracking] = await Promise.all([appOrderExtras(orders.map((o) => o.uid)), trackingOf(orders.map((o) => o.uid))]);
   return NextResponse.json({
-    orders: orders.map(({ uid, ...o }) => ({
-      ...o,
-      ...(extras.get(uid) ?? { deliveryDate: null, editableUntil: null, history: [] }),
-      tracking: tracking.get(uid) ?? { stage: "placed", step: "placed", from: plant(), trip: null },
-    })),
+    orders: orders.map(({ uid, ...o }) => {
+      const t = tracking.get(uid) ?? { stage: "placed" as const, step: "placed" as const, from: plant(), trip: null };
+      return {
+        ...o,
+        ...(extras.get(uid) ?? { deliveryDate: null, editableUntil: null, history: [] }),
+        tracking: t,
+        deliveryCode: t.step === "out_for_delivery" ? o.deliveryCode : null,
+      };
+    }),
   });
 }
 
