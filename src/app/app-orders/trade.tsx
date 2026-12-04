@@ -180,7 +180,7 @@ export async function TradeOrderPage({ kind, uid }: { kind: TradeKind; uid: stri
             {editable ? (
               <Panel title="Items" description="Pending: change quantities, remove or add products, then save. The buyer is told what changed." flush>
                 {/* what is paid for, at the list price; the offers the order was placed under are worked out again on save */}
-                <OrderEditor uid={o.uid} lines={o.lines.filter((l) => !l.free).map((l) => ({ sku: l.sku, name: l.name, qty: Number(l.qty), rate: Number(l.listRate), split: l.split }))} products={products} />
+                <OrderEditor uid={o.uid} lines={o.lines.filter((l) => !l.free).map((l) => ({ sku: l.sku, name: l.name, size: [l.packQty, l.unit].filter(Boolean).join(" ") || null, qty: Number(l.qty), rate: Number(l.listRate), split: l.split }))} products={products} />
                 <OfferLines lines={o.lines} />
               </Panel>
             ) : (

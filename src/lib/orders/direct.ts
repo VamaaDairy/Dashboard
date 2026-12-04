@@ -155,14 +155,14 @@ export async function deskMeta(uid: string): Promise<{ direct: boolean; delivery
 }
 
 /** Products the office can add to this order: on the buyer's app list and priced for the buyer. */
-export async function orderableProducts(uid: string): Promise<Array<{ sku: string; name: string; rate: number }>> {
+export async function orderableProducts(uid: string): Promise<Array<{ sku: string; name: string; size: string | null; rate: number }>> {
   const head = await one<{ firm: string; retail: boolean }>(`select from_firm_uid as firm, ${RETAIL_BUYER} as retail from fp_booking_order b where uid = $1`, [uid]);
   if (!head) return [];
   const [listed, prices] = await Promise.all([listAllProducts(head.retail ? "retail" : "distributor"), firmPrices(head.firm)]);
   const price = new Map(prices.map((p) => [p.sku, p.price]));
   return listed
     .filter((p) => (price.get(p.sku) ?? 0) > 0)
-    .map((p) => ({ sku: p.sku, name: p.name, rate: price.get(p.sku)! }))
+    .map((p) => ({ sku: p.sku, name: p.name, size: p.size ?? null, rate: price.get(p.sku)! }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
