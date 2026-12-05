@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
-import { GaiaLogo } from "@/components/brand";
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -56,7 +55,8 @@ export function LoginForm() {
     <div className="relative z-10 flex min-h-screen w-full items-center justify-center px-6 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex justify-center">
-          <GaiaLogo className="h-auto w-40" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- gaiadairy.com's logo, transparent, no white box */}
+          <img src="https://gaiadairy.com/cdn/shop/files/GAIA_Logo.png?v=1771314967&width=400" alt="Gaia" className="h-auto w-40 drop-shadow-lg" />
         </div>
 
         <div className="rounded-xl border border-border bg-card p-7 shadow-2xl shadow-black/40">
