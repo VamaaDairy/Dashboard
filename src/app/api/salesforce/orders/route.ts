@@ -5,6 +5,7 @@ import { ownsOpenVisit, sfFromRequest } from "@/lib/salesforce";
 import { appOrderExtras } from "@/lib/orders/direct";
 import { plant, trackingOf } from "@/lib/dispatch";
 import { query } from "@/lib/db";
+import { appList } from "@/lib/products/app-products";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
   if (!login) return fail(401, "Please sign in again.");
   const orders = await listDistOrders(login);
   const firms = [...new Set(orders.map((o) => o.firmUid).filter((u): u is string => !!u))];
-  const [extras, road, pins] = await Promise.all([
+  const [extras, road, pins, photos] = await Promise.all([
     appOrderExtras(orders.map((o) => o.uid), { kind: "salesman", name: login.name }),
     trackingOf(orders.map((o) => o.uid)),
     // the party's pin, for the delivery map (only a real one in India)
@@ -27,12 +28,17 @@ export async function GET(req: NextRequest) {
         where uid = any($1) and latitude::float between 6 and 37 and longitude::float between 68 and 98`,
       [firms],
     ),
+    // each product's photo, so every order line shows it (Distributors list first, then retail, then D2C)
+    Promise.all((["distributor", "retail", "d2c"] as const).map((c) => appList(c))),
   ]);
   const pin = new Map(pins.map((p) => [p.uid, { lat: p.lat, lng: p.lng }]));
+  const photo = new Map<string, string>();
+  for (const list of photos) for (const p of list.products) if (p.image && !photo.has(p.sku)) photo.set(p.sku, p.image);
   return NextResponse.json({
     // the delivery code is the buyer's to give the transporter, not the officer's
     orders: orders.map(({ uid, deliveryCode: _code, ...o }) => ({
       ...o,
+      lines: o.lines.map((l) => ({ ...l, image: photo.get(l.sku) ?? null })),
       ...(extras.get(uid) ?? { deliveryDate: null, editableUntil: null, history: [] }),
       // where it is on its road: placed, confirmed, dispatched, out_for_delivery, delivered, not_delivered, cancelled
       step: road.get(uid)?.step ?? "placed",
