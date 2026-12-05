@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ChevronRight, ChevronsDownUp, LogOut, Package, RefreshCw, Search, X,
+  ChevronRight, ChevronsDownUp, LogOut, Package, RefreshCw,
 } from "lucide-react";
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarInput, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem,
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem,
   SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar,
 } from "@/components/ui/sidebar";
 import { GaiaLogo } from "@/components/brand";
@@ -32,7 +32,8 @@ export function AppSidebar({
   const [recalcing, setRecalcing] = useState(false);
 
   const { setOpen: setSidebarOpen } = useSidebar();
-  const [filter, setFilter] = useState("");
+  // no page search in the sidebar any more (removed): nothing is ever filtered
+  const filter = "";
   const q = filter.trim().toLowerCase();
 
   // Every section shows, one under the other; each opens and closes on its own. The one you are in
@@ -144,23 +145,7 @@ export function AppSidebar({
         <Link href="/" className="flex items-center justify-center">
           <GaiaLogo className="w-full h-auto max-w-[195px] group-data-[collapsible=icon]:max-w-[44px] transition-all duration-200" />
         </Link>
-        <div className="mt-3 flex items-center gap-1 group-data-[collapsible=icon]:hidden">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <SidebarInput
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Escape") setFilter(""); }}
-              placeholder="Find a page"
-              aria-label="Find a page"
-              className="h-8 pl-7 pr-7"
-            />
-            {filter ? (
-              <button onClick={() => setFilter("")} aria-label="Clear search" className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground">
-                <X className="size-3.5" />
-              </button>
-            ) : null}
-          </div>
+        <div className="mt-3 flex items-center justify-end gap-1 group-data-[collapsible=icon]:hidden">
           <button onClick={collapseAll} title="Close all sections" aria-label="Close all sections"
             className="rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
             <ChevronsDownUp className="size-4" />
