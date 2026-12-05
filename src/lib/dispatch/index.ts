@@ -378,7 +378,13 @@ export async function confirmDispatch(id: number, who: string): Promise<Result> 
     return { ok: true as const, rider: t.transporter_id };
   });
   if (!r.ok) return r;
-  if (r.rider) await tellTransporter(r.rider, id);
+  if (r.rider) {
+    await tellTransporter(r.rider, id);
+    // each order on it: planned on its route's truck
+    const t = await getTrip(id);
+    const uids = (await query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1 and status = 'pending'`, [id])).map((x) => x.uid);
+    await tellOrders(uids, (o) => ({ title: `Order ${o.orderId} is on the truck plan`, body: `Logistics has put it on the ${t?.route ?? "route"} truck. You will hear when it is loaded and leaves Gaia Plant.` }));
+  }
   return { ok: true };
 }
 
@@ -461,13 +467,13 @@ export async function startTrip(riderId: number, tripId: number, pos: Pos): Prom
  * with the trip (who, when, what) and in the audit log; from then the load is the transporter's. Only a planned trip.
  */
 export async function acceptLoad(riderId: number, tripId: number, load: unknown): Promise<Result> {
-  return tx(async (c) => {
+  const r = await tx(async (c) => {
     const t = (await c.query<{ status: string; transporter_id: number | null; loaded_at: string | null; dispatched_at: string | null }>(
       `select status, transporter_id, loaded_at, dispatched_at from dist_trip where id = $1 for update`, [tripId])).rows[0];
     if (!t || t.transporter_id !== riderId) return { ok: false as const, error: "This trip is not yours." };
     if (t.status !== "planned") return { ok: false as const, error: "The load can only be accepted before the trip starts." };
     if (!t.dispatched_at) return { ok: false as const, error: NOT_DISPATCHED };
-    if (t.loaded_at) return { ok: true as const };
+    if (t.loaded_at) return { ok: true as const, uids: [] as string[] };
     const name = (await c.query<{ name: string }>(`select name from shop_rider where id = $1`, [riderId])).rows[0]?.name ?? "Transporter";
     const snapshot = JSON.stringify(Array.isArray(load) ? load.slice(0, 300) : []);
     await c.query(`update dist_trip set loaded_at = now(), loaded_by = $2, loaded = $3::jsonb, updated_at = now() where id = $1`, [tripId, name, snapshot]);
@@ -475,8 +481,13 @@ export async function acceptLoad(riderId: number, tripId: number, load: unknown)
       `insert into master_audit (actor, slug, record_id, action, summary, before, after) values ($1, 'tripLoad', $2, 'update', 'Load accepted at the plant', null, $3::jsonb)`,
       [`${name} (Gaia Delivery app)`, String(tripId), snapshot],
     );
-    return { ok: true as const };
+    const uids = (await c.query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1 and status = 'pending'`, [tripId])).rows.map((x) => x.uid);
+    return { ok: true as const, uids };
   });
+  if (!r.ok) return r;
+  // the load is in the transporter's charge: each order on it hears it is loaded
+  await tellOrders(r.uids, (o) => ({ title: `Order ${o.orderId} is loaded`, body: "It is on the truck at Gaia Plant, Tum Gaon. You will hear when the truck leaves." }));
+  return { ok: true };
 }
 
 /** One stop done: delivered (who received it) or not delivered (why). */

@@ -2,6 +2,7 @@ import "server-only";
 import { one, query, tx } from "@/lib/db";
 import type { PoolClient } from "pg";
 import { autoTrips, type AutoTrip } from "@/lib/dispatch";
+import { tellOrders } from "@/lib/orders/notify";
 
 /**
  * MIS -> Logistics. MIS works the day's orders on the route and demand sheets, then sends the delivery day to
@@ -57,6 +58,9 @@ export type SendResult =
 export async function sendDay(date: string, who: string): Promise<SendResult> {
   const r = await sendLot(date, who);
   if (!r.ok) return r;
+  // each order is now fixed: its buyer and sales officer hear it is being packed for its day
+  const day = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  await tellOrders(r.uids, (o) => ({ title: `Order ${o.orderId} is being packed`, body: `Gaia is packing it for delivery on ${day}. It can no longer be changed.` }));
   const t = await autoTrips(date, r.uids, who).catch((e) => ({ trips: [] as AutoTrip[], manual: [] as string[], errors: [e instanceof Error ? e.message : String(e)] }));
   return { ok: true, lot: r.lot, orders: r.uids.length, trips: t.trips, manual: t.manual, tripErrors: t.errors };
 }
