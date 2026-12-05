@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, Empty, Stats, Table, day, td, tdNum } from "@/components/profile/parts";
 import { billStatus, type BillRow, type BillStatus, type BillWise, type Column } from "@/lib/tally/bill-wise";
 import { ledgerTag } from "@/lib/tally/ledger-family";
+import { VoucherSheet } from "@/components/profile/VoucherSheet";
 import { cn } from "@/lib/utils";
 
 const money = (n: number) => (Math.abs(n) < 0.005 ? "" : n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -41,8 +42,10 @@ const matches = (b: BillRow, f: BillFilter) => {
  * GST held back, and what is still outstanding, each with its date. Below them, what came in or went out on the
  * party's ledgers that is not against any of our bills (on account, their own references).
  */
-export function BillWisePayments({ data, base, filter, from, to, find, open }: {
+export function BillWisePayments({ data, base, filter, from, to, find, open, full, title }: {
   data: BillWise; base: string; filter: BillFilter; from: string | null; to: string | null; find: string; open: string | null;
+  /** shown over the whole screen, so every column fits */
+  full: boolean; title: string;
 }) {
   // the newest ledger's first bill: where the period starts unless another is picked
   const starts = new Map<string, string>();
@@ -60,7 +63,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open }: {
 
   const keep = (over: Record<string, string | null>) => {
     const p = new URLSearchParams({ tab: "bills" });
-    const all = { bw: filter === "all" ? null : filter, from, to, q: find || null, ...over };
+    const all = { bw: filter === "all" ? null : filter, from, to, q: find || null, full: full ? "1" : null, ...over };
     for (const [k, v] of Object.entries(all)) if (v) p.set(k, v);
     return `${base}?${p}`;
   };
@@ -69,12 +72,13 @@ export function BillWisePayments({ data, base, filter, from, to, find, open }: {
   const on = "font-medium text-foreground";
 
   const filters = (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
       {BILL_FILTERS.map((f) => (
         <Link key={f.key} href={keep({ bw: f.key === "all" ? null : f.key, b: null })} scroll={false} className={cn(f.key === filter ? on : link)}>
           {f.label} <span className="tabular-nums">{period.filter((b) => matches(b, f.key)).length}</span>
         </Link>
       ))}
+      {full ? null : <Link href={keep({ full: "1" })} scroll={false} className={link}>Full screen</Link>}
     </div>
   );
 
@@ -83,7 +87,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open }: {
   const numCols = anyOther ? [4, 5, 7, 9, 11, 13, 14] : [4, 5, 7, 9, 11, 13];
   const dateCell = (d: string | null) => <td className={`${td} whitespace-nowrap text-foreground/70`}>{d ? day(d) : ""}</td>;
 
-  return (
+  const body = (
     <>
       <Stats items={[
         { label: "Bills", value: total(sum(period, "amount")), note: `${period.length} bills` },
@@ -97,6 +101,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open }: {
         note="Every sales bill with what settled it, from Tally's bill allocations across all the party's ledgers">
         <form action={base} className="flex flex-wrap items-end gap-3 py-3 text-[13px]">
           <input type="hidden" name="tab" value="bills" />
+          {full ? <input type="hidden" name="full" value="1" /> : null}
           {filter !== "all" ? <input type="hidden" name="bw" value={filter} /> : null}
           <label className="flex flex-col gap-1 text-[12px] text-tertiary-foreground">From
             <input type="date" name="from" defaultValue={fromDay ?? ""} className="h-8 rounded-md border border-border bg-background px-2 text-[13px] text-foreground" />
@@ -178,6 +183,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open }: {
       </div>
     </>
   );
+  return full ? <VoucherSheet close={keep({ full: null })} prev={null} next={null} wide title={title}>{body}</VoucherSheet> : body;
 }
 
 function BillLines({ b, open, anyOther, cols, href, dateCell }: {
