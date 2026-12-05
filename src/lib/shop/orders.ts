@@ -1,4 +1,5 @@
 import "server-only";
+import { WalletError, refundOrderToWallet, walletPost } from "./wallet";
 import { one, query, tx } from "@/lib/db";
 import { shop } from "@/lib/whatsapp/config";
 import { notifyOrderStatus, notifyRiderAssigned } from "@/lib/push";
@@ -22,8 +23,11 @@ export interface OrderInput {
   lines: Array<{ sku: string; qty: number }>;
   /** The signed-in account placing it (the app requires one). */
   customerId?: number | null;
-  /** "online": the order waits for its Easebuzz payment before it is placed; else cash on delivery. */
-  paymentMethod?: "cod" | "online";
+  /**
+   * "online": the order waits for its Easebuzz payment before it is placed; "wallet": paid at once from the customer's
+   * Gaia wallet (refused when the balance is not enough); else cash on delivery.
+   */
+  paymentMethod?: "cod" | "online" | "wallet";
   /** A coupon code the customer entered (offers without a code apply by themselves). */
   code?: string | null;
 }
@@ -65,16 +69,25 @@ export async function placeOrder(input: OrderInput): Promise<PlaceResult> {
   const fee = priced.deliveryFee;
 
   const online = input.paymentMethod === "online";
+  const wallet = input.paymentMethod === "wallet";
+  if (wallet && !input.customerId) return { ok: false, error: "Sign in to pay from your Gaia wallet." };
   if (online) await expireUnpaid();
-  const placed = await tx(async (c) => {
+  let placed: { id: number; key: string };
+  try {
+  placed = await tx(async (c) => {
     const o = await c.query(
       `insert into shop_order (name, phone, address, pincode, notes, lat, lng, subtotal, delivery_fee, total, customer_id, payment_method, status, discount, coupon_code)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id, access_key`,
       [
         input.name, input.phone, input.address, input.pincode, input.notes, input.lat, input.lng, subtotal, fee, priced.total, input.customerId ?? null,
-        online ? "online" : "cod", online ? "awaiting_payment" : "placed", discount, priced.code,
+        online ? "online" : wallet ? "wallet" : "cod", online ? "awaiting_payment" : "placed", discount, priced.code,
       ],
     );
+    // paid from the Gaia wallet in the same transaction: no order without the money, no money without the order
+    if (wallet) {
+      await walletPost(c, input.customerId!, -Number(priced.total), "order", { orderId: o.rows[0].id, note: null, by: null });
+      await c.query(`update shop_order set payment_status = 'paid' where id = $1`, [o.rows[0].id]);
+    }
     // the account remembers where it last ordered to, so the next checkout is pre-filled
     if (input.customerId) {
       await c.query(`update shop_customer set address = $2, pincode = $3, lat = $4, lng = $5 where id = $1`, [input.customerId, input.address, input.pincode, input.lat, input.lng]);
@@ -90,6 +103,10 @@ export async function placeOrder(input: OrderInput): Promise<PlaceResult> {
     }
     return { id: o.rows[0].id as number, key: o.rows[0].access_key as string };
   });
+  } catch (e) {
+    if (e instanceof WalletError) return { ok: false, error: e.message };
+    throw e;
+  }
   // an online order reaches the team once Easebuzz confirms the payment (lib/payments/easebuzz.ts)
   if (!online) await notifyOrderStatus(placed.id, "placed");
   return { ok: true, accessKey: placed.key };
@@ -199,6 +216,8 @@ export async function setOrderStatus(id: number, status: string): Promise<boolea
   // the delivery session follows: marked delivered from the office (no code checked), or ended by a cancel
   if (r[0]?.changed && status === "delivered") await sessionDelivered(id, null, false);
   if (r[0]?.changed && status === "cancelled") await endSession(id, "cancelled");
+  // paid from the wallet: the money goes straight back (once)
+  if (r[0]?.changed && status === "cancelled") await refundOrderToWallet(id, "Order cancelled");
   return r.length > 0;
 }
 

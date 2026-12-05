@@ -7,6 +7,12 @@ import { customerDetail } from "@/lib/d2c/sales";
 import { STATUS_LABEL } from "@/lib/shop/pricing";
 import { labelOf, productLabels } from "@/lib/products/names";
 import { ProductLine } from "@/components/products/Product";
+import { WalletAdjust } from "@/components/d2c/WalletAdjust";
+import { cookies } from "next/headers";
+import { userFromToken } from "@/lib/access-server";
+import { atLeast, levelFor } from "@/lib/access";
+import { one } from "@/lib/db";
+import { WALLET_LABEL, walletOf } from "@/lib/shop/wallet";
 
 export const dynamic = "force-dynamic";
 
@@ -22,14 +28,23 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
   const d = Number.isInteger(id) ? await customerDetail(id) : null;
   if (!d) notFound();
   const { customer: c, orders, subs, products } = d;
-  const labels = await productLabels();
+  const me = await userFromToken((await cookies()).get("session")?.value);
+  const canEdit = !!me && atLeast(levelFor(me, "d2c.customers"), "edit");
+  const [labels, wallet, extra] = await Promise.all([
+    productLabels(),
+    walletOf(id, 50),
+    one<{ email: string | null; area: string | null; society: string | null; city: string | null; alt_phone: string | null; legacy_id: string | null;
+          imported_at: Date | null; claimed: boolean; blocked: boolean; legacy: Record<string, string> | null }>(
+      `select email, area, society, city, alt_phone, legacy_id, imported_at, pin_hash is not null as claimed, blocked, legacy from shop_customer where id = $1`, [id],
+    ),
+  ]);
   const cancelled = orders.filter((o) => o.status === "cancelled").length;
 
   return (
     <div className="flex flex-1 flex-col bg-background p-4 md:p-6">
       <div className="mx-auto w-full max-w-7xl space-y-4">
         <Link href="/d2c/customers" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Customer Master</Link>
-        <PageHeader icon={UserRound} title={c.name} subtitle={`+91 ${c.phone}  ·  Joined ${date(c.joined)}${c.last_login ? `  ·  Last signed in ${date(c.last_login)}` : ""}`} />
+        <PageHeader icon={UserRound} title={c.name} subtitle={`+91 ${c.phone}  ·  Joined ${date(c.joined)}${c.last_login ? `  ·  Last signed in ${date(c.last_login)}` : ""}${extra?.imported_at ? (extra.claimed ? "  ·  Imported, account claimed" : "  ·  Imported, not claimed in the app yet") : ""}${extra?.blocked ? "  ·  BLOCKED" : ""}`} />
         <Tiles
           items={[
             { label: "Orders", value: String(c.orders), note: cancelled ? `${cancelled} cancelled` : undefined },
@@ -38,6 +53,7 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
             { label: "First order", value: date(c.first_order) },
             { label: "Last order", value: date(c.last_order) },
             { label: "Active subscriptions", value: String(c.subscriptions) },
+            { label: "Gaia wallet", value: rs(wallet.balance), note: wallet.balance < 0 ? "owed to Gaia" : undefined },
           ]}
         />
         <div className="grid gap-4 lg:grid-cols-3">
@@ -67,6 +83,46 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
           </Panel>
         </div>
 
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Panel title={`Gaia wallet · ${rs(wallet.balance)}`} description="Every rupee in or out, newest first. Orders paid from the wallet come back here when cancelled.">
+            {wallet.txns.length === 0 ? <p className="text-sm text-muted-foreground">No wallet entries yet.</p> : (
+              <ul className="divide-y divide-border text-sm">
+                {wallet.txns.map((t) => (
+                  <li key={t.id} className="flex items-start justify-between gap-3 py-2">
+                    <span className="min-w-0">
+                      <span className="block">{WALLET_LABEL[t.kind]}{t.orderNo ? ` · ${t.orderNo}` : ""}{t.complaintNo ? ` · ${t.complaintNo}` : ""}</span>
+                      <span className="block text-xs text-muted-foreground">{when(t.at)}{t.byName ? ` · ${t.byName}` : ""}{t.note && t.kind !== "order_refund" ? ` · ${t.note}` : ""}</span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className={`num block font-medium ${t.amount < 0 ? "" : "text-emerald-700"}`}>{t.amount < 0 ? "−" : "+"}{rs(Math.abs(t.amount))}</span>
+                      <span className="num block text-xs text-muted-foreground">{rs(t.balanceAfter)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canEdit ? <WalletAdjust customerId={id} /> : null}
+          </Panel>
+          <Panel title="Details" description={extra?.imported_at ? `Brought over from the old system on ${date(extra.imported_at)}${extra.legacy_id ? ` (old id ${extra.legacy_id})` : ""}.` : undefined}>
+            <dl className="space-y-1.5 text-sm">
+              {([
+                ["Email", extra?.email], ["Society", extra?.society], ["Area", extra?.area], ["City", extra?.city], ["Other number", extra?.alt_phone],
+              ] as const).filter(([, v]) => v).map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{k}</dt><dd className="text-right">{v}</dd></div>
+              ))}
+            </dl>
+          </Panel>
+          {extra?.legacy ? (
+            <Panel title="From the old system" description="As it was there - kept for reference, not used by the app.">
+              <dl className="space-y-1.5 text-sm">
+                {Object.entries(extra.legacy).filter(([, v]) => v !== "" && v !== null).map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{k}</dt><dd className="text-right">{String(v)}</dd></div>
+                ))}
+              </dl>
+            </Panel>
+          ) : null}
+        </div>
+
         <Panel title={`Orders · ${orders.length}`}>
           <div className="-mx-4 -mb-4 overflow-x-auto border-t border-border">
             <table className="w-full text-sm">
@@ -82,7 +138,7 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{when(o.created_at)}</td>
                     <td className="min-w-64 px-3 py-2">{o.items}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{o.payment_method === "online" ? "Online" : o.payment_method === "prepaid" ? "Subscription pack" : o.payment_method === "autopay" ? "Autopay" : "Cash"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{o.payment_method === "online" ? "Online" : o.payment_method === "wallet" ? "Gaia wallet" : o.payment_method === "prepaid" ? "Subscription pack" : o.payment_method === "autopay" ? "Autopay" : "Cash"}</td>
                     <td className="num whitespace-nowrap px-3 py-2 text-right font-medium">{rs(o.total)}</td>
                     <td className="whitespace-nowrap px-3 py-2">{STATUS_LABEL[o.status] ?? o.status}</td>
                   </tr>

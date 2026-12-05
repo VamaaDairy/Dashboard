@@ -8,10 +8,11 @@ import { userFromToken } from "@/lib/access-server";
 import { levelFor, atLeast } from "@/lib/access";
 import { addDays, today } from "@/lib/dates";
 import { notifyComplaint, reviseLines, type LineIn } from "@/lib/cn/app";
+import { walletPost } from "@/lib/shop/wallet";
 import { nextReturnNo, prepareReturn, returnValue } from "@/lib/cn/sales-return";
 import { listSkuOptions } from "@/lib/creditnote/data";
 import {
-  CATEGORIES, CUSTOMER_TYPES, DEPARTMENTS, QTY_UNITS, REFUND_MODES, levelCovers, levelNames, requiredLevel, rupees,
+  CATEGORIES, CUSTOMER_TYPES, DEPARTMENTS, QTY_UNITS, REFUND_MODES, WALLET_REFUND, levelCovers, levelNames, requiredLevel, rupees,
 } from "@/lib/cn/sop";
 
 export type CnResult = { ok: true; id: string } | { ok: false; error: string };
@@ -381,17 +382,23 @@ export async function recordRefund(id: string, value: string, mode: string, ref:
   return run(id, async () => {
     const v = money(value, "Refund amount");
     const m = oneOf(mode, REFUND_MODES, "Paid by");
-    const r = need(ref, "Reference (UTR, Easebuzz refund id or receipt no.)");
+    const toWallet = m === WALLET_REFUND;
+    const r = toWallet ? s(ref) || "Gaia wallet" : need(ref, "Reference (UTR, Easebuzz refund id or receipt no.)");
     const d = date(on, "Refunded on", true)!;
     if (d > today()) throw new Error("Refund date cannot be in the future");
     await tx(async (c) => {
       const row = (await c.query(
-        `select approved_value::float8 as approved, approved_by, source, shop_order_id from cn_complaint where id = $1 and stage = 'approved'`, [id],
+        `select approved_value::float8 as approved, approved_by, source, shop_order_id, shop_customer_id, complaint_no from cn_complaint where id = $1 and stage = 'approved'`, [id],
       )).rows[0];
       if (!row) throw new Error("This complaint is not waiting for a refund.");
       if (row.source !== "d2c") throw new Error("Only D2C complaints are refunded - issue a sales return instead.");
       if (me.role !== "owner" && me.name === row.approved_by) throw new Error("The approver cannot also record the refund.");
       if (v !== row.approved) throw new Error(`The refund must equal the approved ${rupees(row.approved)}.`);
+      // to the Gaia wallet: credited now, in this same transaction, and only once per complaint
+      if (toWallet) {
+        if (!row.shop_customer_id) throw new Error("This complaint has no app customer, so it cannot go to a wallet.");
+        await walletPost(c, row.shop_customer_id, v, "complaint_refund", { complaintId: id, note: `Complaint ${row.complaint_no}`, by: me.name });
+      }
       await advance(c, id, "approved", "posted", me.name, `Refund of ${rupees(v)} paid by ${m} (ref ${r})`, s(remark) || null,
         { refund_value: v, refund_mode: m, refund_ref: r, refund_on: d, refund_by: me.name, finance_by: me.name, finance_on: today() });
       if (row.shop_order_id) {
