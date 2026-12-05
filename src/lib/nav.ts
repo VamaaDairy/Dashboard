@@ -212,6 +212,7 @@ const WORKING: NavSection[] = [
             children: [
               { href: "/daily/sku", key: "production.sku", label: "SKU packing" },
               { href: "/daily/batches", key: "production.batches", label: "Batches" },
+              { href: "/daily/stock", key: "production.stock", label: "Stock (batch-wise)" },
               { href: "/c/packaging", key: "masters", label: "Packing material" },
               dashLeaf(dash.byProduct, "Dashboard (per SKU)"),
             ],
@@ -550,7 +551,7 @@ const WORKING: NavSection[] = [
         label: "Sales masters",
         items: items(
           salesMasters,
-          orders("Integration status", Network, ["firmsStatus", "productsStatus", "productInventoryStatus", "stockTransferStatus", "billsStatus", "transactionStatus", "preSaleSRSync", "vansalestockreq", "bookorderstatus", "intgBookingOrderStatus"]),
+          orders("Integration status", Network, ["firmsStatus", "productsStatus", "billsStatus", "transactionStatus", "bookorderstatus", "intgBookingOrderStatus"]),
         ),
       },
       {
