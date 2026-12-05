@@ -29,6 +29,12 @@ export interface SkuDayRow {
   loose_pcs: number;
   /** the bulk batch this day's packing came out of (none on days saved before batches were asked for) */
   bulk_batch_id: string | null;
+  /** the SKU's letters in our batch numbers (db/145) */
+  batch_product: string | null;
+  batch_size: string | null;
+  /** this day's batch number, once saved */
+  batch_no: string | null;
+  ubd: string | null;
 }
 
 /** A bulk product's yield on a day, from its batch - what the SKUs are packed from. */
@@ -60,6 +66,7 @@ async function getSkuDayRows(date: string) {
   return query<Omit<SkuDayRow, "label"> & { label_code: string | null }>(
     `select s.id as sku_id, s.code, coalesce(s.master_sku_no::text, s.code) as label_code, s.name, s.category, s.case_unit, s.pcs_per_case, s.shelf_life_days,
             s.bulk_product_id, s.bulk_qty_per_pc, s.pack_rate_per_pc, s.cases_only, s.made_outside, s.is_active,
+            s.batch_product, s.batch_size, d.batch_no, to_char(d.ubd, 'YYYY-MM-DD') as ubd,
             (d.id is not null) as saved, coalesce(d.cases, 0) as cases, coalesce(d.loose_pcs, 0) as loose_pcs, d.bulk_batch_id
        from sku s
        left join sku_pack_day d on d.sku_id = s.id and d.day = $2

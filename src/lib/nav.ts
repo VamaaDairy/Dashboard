@@ -211,6 +211,7 @@ const WORKING: NavSection[] = [
             href: "/daily/sku", key: "production.sku", label: "Packaging", icon: Boxes,
             children: [
               { href: "/daily/sku", key: "production.sku", label: "SKU packing" },
+              { href: "/daily/batches", key: "production.batches", label: "Batches" },
               { href: "/c/packaging", key: "masters", label: "Packing material" },
               dashLeaf(dash.byProduct, "Dashboard (per SKU)"),
             ],

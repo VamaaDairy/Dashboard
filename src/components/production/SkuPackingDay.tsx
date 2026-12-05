@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Copy, Package, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import { saveSku, saveSkuDay, saveSkuPacking, type MaterialLine } from "@/app/daily/sku-actions";
 import { BASIS_LABEL, qtyFromBasis, rateMaterial, standardMaterial, type Basis } from "@/lib/production/packing";
+import { batchNo } from "@/lib/production/batch-code";
 import { Empty, Section, THead, Th } from "@/components/tanks/ui";
 import { DateBar } from "@/components/tanks/TankDayBoard";
 import {
@@ -252,7 +253,14 @@ export function SkuPackingDay({
                     const noLoose = single || (s.cases_only && val(e.loose_pcs) === 0);
                     return (
                       <tr key={s.sku_id} className={`border-b border-border/70 hover:bg-muted/40 ${pcs > 0 ? "" : "text-muted-foreground"}`}>
-                        <td className="max-w-80 px-3 py-1.5 text-foreground" title={s.name}><ProductCell p={s.label} size={28} /></td>
+                        <td className="max-w-80 px-3 py-1.5 text-foreground" title={s.name}>
+                          <ProductCell p={s.label} size={28} />
+                          {s.batch_no ? (
+                            <div className="mt-0.5 pl-9 text-[11px] text-muted-foreground">
+                              Batch <span className="font-mono font-semibold text-foreground">{s.batch_no}</span>{s.ubd ? ` · UBD ${dayMonth(s.ubd)}` : ""}
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="num px-3 py-1.5 text-[12px]">{s.label.qty ?? "—"}</td>
                         <td className="px-3 py-1.5 text-[12px]">{s.label.unit ?? "—"}</td>
                         <td className="px-3 py-1.5 text-[12px]">
@@ -439,7 +447,7 @@ export function SkuPackingDay({
 
       <Dialog open={setup !== null} onOpenChange={(o) => { if (!o) setSetup(null); }}>
         <DialogContent className="sm:max-w-2xl">
-          {setup ? <SkuSetup key={setup.sku_id} sku={setup} bulkProducts={bulkProducts} packaging={packaging} list={packingLists[setup.sku_id] ?? []} templates={templates} onDone={() => { setSetup(null); router.refresh(); }} onClose={() => setSetup(null)} /> : null}
+          {setup ? <SkuSetup key={setup.sku_id} sku={setup} bulkProducts={bulkProducts} packaging={packaging} list={packingLists[setup.sku_id] ?? []} templates={templates} today={today} onDone={() => { setSetup(null); router.refresh(); }} onClose={() => setSetup(null)} /> : null}
         </DialogContent>
       </Dialog>
     </>
@@ -462,9 +470,10 @@ function GroupRows({ category, rows, children }: { category: string; rows: SkuDa
 
 /** One SKU's setup: case size, the bulk product it is filled from, how much one piece holds, and its packing list. */
 function SkuSetup({
-  sku, bulkProducts, packaging, list, templates, onDone, onClose,
+  sku, bulkProducts, packaging, list, templates, today, onDone, onClose,
 }: {
   templates: PackTemplate[];
+  today: string;
   sku: SkuDayRow;
   bulkProducts: BulkProduct[];
   packaging: PackagingOption[];
@@ -493,6 +502,8 @@ function SkuSetup({
   const [perPc, setPerPc] = useState(sku.bulk_qty_per_pc === null ? "" : String(Number(sku.bulk_qty_per_pc)));
   const [packRate, setPackRate] = useState(sku.pack_rate_per_pc === null ? "" : String(Number(sku.pack_rate_per_pc)));
   const [active, setActive] = useState(sku.is_active);
+  const [batchP, setBatchP] = useState(sku.batch_product ?? "");
+  const [batchS, setBatchS] = useState(sku.batch_size ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const unit = bulkProducts.find((p) => p.id === bulk)?.unit ?? "kg / L";
@@ -502,7 +513,7 @@ function SkuSetup({
     <form onSubmit={(e) => {
       e.preventDefault();
       start(async () => {
-        const res = await saveSku(sku.sku_id, { pcs_per_case: pcs, cases_only: casesOnly, made_outside: madeOutside, bulk_product_id: bulk, bulk_qty_per_pc: perPc, pack_rate_per_pc: packRate, is_active: active });
+        const res = await saveSku(sku.sku_id, { pcs_per_case: pcs, cases_only: casesOnly, made_outside: madeOutside, bulk_product_id: bulk, bulk_qty_per_pc: perPc, pack_rate_per_pc: packRate, is_active: active, batch_product: batchP, batch_size: batchS });
         if (!res.ok) { setError(res.error); return; }
         const res2 = await saveSkuPacking(sku.sku_id, packList);
         if (!res2.ok) { setError(res2.error); return; }
@@ -526,6 +537,19 @@ function SkuSetup({
           <input type="checkbox" checked={madeOutside} onChange={(e) => setMadeOutside(e.target.checked)} className="size-4 accent-foreground" />
           Made outside and bought in packed (like UHT) - no batch is asked when it is packed
         </label>
+        {!madeOutside ? (
+          <div className="sm:col-span-2">
+            <span className={label}>Batch number letters</span>
+            <div className="flex items-center gap-2">
+              <Input aria-label="Batch product letter" maxLength={1} value={batchP} onChange={(e) => setBatchP(e.target.value.toUpperCase())} className="h-9 w-14 text-center font-mono" placeholder="—" />
+              <Input aria-label="Batch size letter" maxLength={1} value={batchS} onChange={(e) => setBatchS(e.target.value.toUpperCase())} className="h-9 w-14 text-center font-mono" placeholder="—" />
+              <span className="font-mono text-[13px] text-muted-foreground">{batchNo(today, batchP, batchS) ?? "no batch number"}</span>
+            </div>
+            <span className="mt-1 block text-[11px] text-muted-foreground">
+              Product letter and size letter of the printed batch number (A · product · day · month · year · size). No two SKUs can share both.
+            </span>
+          </div>
+        ) : null}
         <label>
           <span className={label}>Filled from bulk product</span>
           <select value={bulk} onChange={(e) => setBulk(e.target.value)} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-[13px]">
