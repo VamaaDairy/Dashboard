@@ -174,10 +174,10 @@ export function StagePanel({ c, can, today }: { c: Complaint; can: Can; today: s
     case "approved":
       if (c.source === "d2c") {
         if (!can.finance) return wait("Finance to refund the customer");
-        return panel("Refund the customer", `Pay the approved ${rupees(c.approved_value)} back to the customer (from the Easebuzz dashboard for an online payment, or by UPI, bank or cash), then record it here. The customer sees it in the Gaia app.`, <>
+        return panel("Refund the customer", `Refund the approved ${rupees(c.approved_value)}: to the customer's Gaia wallet at once, or pay it outside (Easebuzz dashboard, UPI, bank or cash) and record it here. The customer sees it in the Gaia app.`, <>
           {text("Refund amount (₹)", "value", { d: String(c.approved_value ?? "") })}
           <Field label="Paid by"><Pick value={val("mode", REFUND_MODES[0])} onChange={(x) => put("mode", x)} options={REFUND_MODES} /></Field>
-          {text("Reference", "ref", { ph: "UTR, Easebuzz refund id or receipt no." })}
+          {val("mode", REFUND_MODES[0]) === REFUND_MODES[0] ? null : text("Reference", "ref", { ph: "UTR, Easebuzz refund id or receipt no." })}
           {text("Refunded on", "date", { type: "date", d: today })}
           {note("Remark", "remark")}
         </>, [B("Record refund", () => recordRefund(c.id, val("value", String(c.approved_value ?? "")), val("mode", REFUND_MODES[0]), val("ref"), val("date", today), val("remark")))]);

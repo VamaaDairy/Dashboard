@@ -43,7 +43,7 @@ export function parseOrderBody(body: unknown): Parsed {
   }
 
   if (Object.keys(fields).length) return { ok: false, error: "Please check the highlighted details.", fields };
-  const paymentMethod = b.paymentMethod === "online" ? "online" : "cod";
+  const paymentMethod = b.paymentMethod === "online" ? "online" : b.paymentMethod === "wallet" ? "wallet" : "cod";
   const code = typeof b.code === "string" ? b.code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) : "";
   return {
     ok: true,

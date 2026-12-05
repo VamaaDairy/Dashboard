@@ -27,7 +27,9 @@ export const OPEN_STAGES: Stage[] = ["registered", "logged", "assigned", "rca_do
 export const CUSTOMER_TYPES = ["Retailer", "Dealer", "Café / HoReCa", "Distributor", "Modern Trade / MFS", "D2C customer", "Other"];
 
 /** How a D2C refund was paid out, recorded by finance once it is done. */
-export const REFUND_MODES = ["Easebuzz (to the original payment)", "UPI", "Bank transfer", "Cash"];
+/** "Gaia wallet" credits the customer's wallet at once (no reference needed); the rest are paid outside and recorded. */
+export const WALLET_REFUND = "Gaia wallet (instant)";
+export const REFUND_MODES = [WALLET_REFUND, "Easebuzz (to the original payment)", "UPI", "Bank transfer", "Cash"];
 
 /**
  * What a complaint is about. Product complaints name the issue on each product (with its quantity); the rest are about

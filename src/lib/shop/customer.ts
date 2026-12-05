@@ -14,12 +14,24 @@ export interface Customer {
   pincode: string | null;
   lat: number | null;
   lng: number | null;
+  email?: string | null;
+  area?: string | null;
+  society?: string | null;
+  city?: string | null;
+  walletBalance?: number;
 }
 
-const COLS = `id, name, phone, address, pincode, lat, lng`;
+const COLS = `id, name, phone, address, pincode, lat, lng, email, area, society, city, wallet_balance::float8 as "walletBalance"`;
 
 /** What the app is told about the signed-in customer. */
-export const customerJson = (c: Customer) => ({ name: c.name, phone: c.phone, address: c.address, pincode: c.pincode, lat: c.lat, lng: c.lng });
+export const customerJson = (c: Customer) => ({
+  name: c.name, phone: c.phone, address: c.address, pincode: c.pincode, lat: c.lat, lng: c.lng,
+  email: c.email ?? null, area: c.area ?? null, society: c.society ?? null, city: c.city ?? null, walletBalance: c.walletBalance ?? 0,
+});
+
+const BLOCKED = "This account is blocked. Please contact Gaia Dairy.";
+/** An account brought over from the old system has no PIN until its owner claims it with "Create account". */
+const UNCLAIMED = "Your Gaia account is already set up. Tap \"Create account\", verify your number with the SMS code and choose a PIN - your details are kept.";
 
 const MAX_TRIES = 5;
 const LOCK_MINUTES = 15;
@@ -36,11 +48,28 @@ export type LoginResult =
  * (older apps) an unknown number is refused: accounts are only made with a verified number.
  */
 export async function customerLogin(phone: string, pin: string, name: string, mode?: "signin" | "signup", otp = ""): Promise<LoginResult> {
-  const c = await one<Customer & { pin_hash: string; failed_tries: number; locked: boolean }>(
-    `select ${COLS}, pin_hash, failed_tries, coalesce(locked_until > now(), false) as locked from shop_customer where phone = $1`,
+  const c = await one<Customer & { pin_hash: string | null; failed_tries: number; locked: boolean; blocked: boolean }>(
+    `select ${COLS}, pin_hash, failed_tries, coalesce(locked_until > now(), false) as locked, blocked from shop_customer where phone = $1`,
     [phone],
   );
   const token = randomBytes(32).toString("hex");
+
+  if (c?.blocked) return { ok: false, status: 403, error: BLOCKED };
+  // an imported account: "Create account" with the SMS code claims it - the PIN is set and the details are theirs
+  if (c && c.pin_hash === null) {
+    if (mode !== "signup") return { ok: false, status: 409, error: UNCLAIMED };
+    if (!/^\d{6}$/.test(otp) || !(await consumeOtp(phone, "signup", otp))) return { ok: false, status: 401, error: OTP_WRONG };
+    const claimed = await one<Customer>(
+      `update shop_customer set pin_hash = $2, name = case when coalesce(trim(name), '') = '' then $3 else name end,
+              failed_tries = 0, locked_until = null, last_login = now()
+        where id = $1 and pin_hash is null returning ${COLS}`,
+      [c.id, hashPin(pin), name.slice(0, 80) || "Gaia customer"],
+    );
+    if (!claimed) return { ok: false, status: 409, error: "This number already has an account. Please sign in." };
+    await query(`insert into shop_customer_session (token, customer_id) values ($1, $2)`, [token, claimed.id]);
+    await query(`update shop_order set customer_id = $1 where customer_id is null and phone = $2`, [claimed.id, phone]);
+    return { ok: true, token, customer: claimed, created: false };
+  }
 
   if (c && mode === "signup") return { ok: false, status: 409, error: "This number already has an account. Please sign in." };
   if (!c && mode === "signin") return { ok: false, status: 404, error: "No account with this number yet. Create one to continue." };
@@ -62,7 +91,7 @@ export async function customerLogin(phone: string, pin: string, name: string, mo
   }
 
   if (c.locked) return { ok: false, status: 429, error: `Too many wrong PINs. Try again in ${LOCK_MINUTES} minutes.` };
-  if (!pinMatches(pin, c.pin_hash)) {
+  if (!pinMatches(pin, c.pin_hash!)) {
     await query(
       `update shop_customer set
          locked_until = case when failed_tries + 1 >= $2 then now() + make_interval(mins => $3) end,
@@ -74,7 +103,7 @@ export async function customerLogin(phone: string, pin: string, name: string, mo
   }
   await query(`update shop_customer set failed_tries = 0, locked_until = null, last_login = now() where id = $1`, [c.id]);
   await query(`insert into shop_customer_session (token, customer_id) values ($1, $2)`, [token, c.id]);
-  const { pin_hash: _h, failed_tries: _f, locked: _l, ...customer } = c;
+  const { pin_hash: _h, failed_tries: _f, locked: _l, blocked: _b, ...customer } = c;
   return { ok: true, token, customer, created: false };
 }
 
@@ -83,8 +112,9 @@ export async function customerLogin(phone: string, pin: string, name: string, mo
  * the wrong-PIN lock is lifted, and every other phone is signed out (whoever knew the old PIN loses access).
  */
 export async function resetPin(phone: string, otp: string, pin: string): Promise<LoginResult> {
-  const c = await one<Customer>(`select ${COLS} from shop_customer where phone = $1`, [phone]);
+  const c = await one<Customer & { blocked: boolean }>(`select ${COLS}, blocked from shop_customer where phone = $1`, [phone]);
   if (!c) return { ok: false, status: 404, error: "No account with this number yet. Create one to continue." };
+  if (c.blocked) return { ok: false, status: 403, error: BLOCKED };
   if (!(await consumeOtp(phone, "reset", otp))) return { ok: false, status: 401, error: OTP_WRONG };
   const token = randomBytes(32).toString("hex");
   await query(`update shop_customer set pin_hash = $2, failed_tries = 0, locked_until = null, last_login = now() where id = $1`, [c.id, hashPin(pin)]);
@@ -135,7 +165,7 @@ export async function customerFromRequest(req: NextRequest): Promise<Customer | 
   const t = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("authorization") ?? "")?.[1];
   if (!t) return null;
   const c = await one<Customer>(
-    `select ${COLS.split(", ").map((x) => `c.${x}`).join(", ")} from shop_customer_session s join shop_customer c on c.id = s.customer_id where s.token = $1`,
+    `select ${COLS.split(", ").map((x) => `c.${x}`).join(", ")} from shop_customer_session s join shop_customer c on c.id = s.customer_id where s.token = $1 and not c.blocked`,
     [t],
   );
   // "last seen" at most once an hour - enough to tell live sessions from forgotten phones
