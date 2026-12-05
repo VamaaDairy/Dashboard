@@ -5,6 +5,7 @@ import { query, tx } from "@/lib/db";
 import { activeScenarioId } from "@/lib/model/load";
 import type { Result } from "@/app/tanks/actions";
 import { BASIS_LABEL, qtyFromBasis, rateMaterial, standardMaterial, type Basis } from "@/lib/production/packing";
+import { batchLetter, batchNo, ubdOf } from "@/lib/production/batch-code";
 
 function amount(raw: string | number | null | undefined, label: string): number {
   const t = String(raw ?? "").replace(/,/g, "").trim();
@@ -38,8 +39,9 @@ export async function saveSkuDay(
     const scenario = await activeScenarioId();
     await tx(async (client) => {
       for (const r of rows) {
-        const sku = await client.query<{ name: string; pcs_per_case: number; pack_rate_per_pc: string | null; cases_only: boolean; made_outside: boolean; case_unit: string; bulk_product_id: string | null }>(
-          `select name, pcs_per_case, pack_rate_per_pc, cases_only, made_outside, case_unit, bulk_product_id from sku where id = $1 and scenario_id = $2`, [r.sku_id, scenario]);
+        const sku = await client.query<{ name: string; pcs_per_case: number; pack_rate_per_pc: string | null; cases_only: boolean; made_outside: boolean; case_unit: string; bulk_product_id: string | null; batch_product: string | null; batch_size: string | null; shelf_life_days: number | null }>(
+          `select name, pcs_per_case, pack_rate_per_pc, cases_only, made_outside, case_unit, bulk_product_id, batch_product, batch_size, shelf_life_days
+             from sku where id = $1 and scenario_id = $2`, [r.sku_id, scenario]);
         const name = sku.rows[0]?.name;
         const packRate = sku.rows[0]?.pack_rate_per_pc == null ? null : Number(sku.rows[0].pack_rate_per_pc);
         if (!name) throw new Error("A SKU in the list no longer exists - reload the page");
@@ -109,10 +111,18 @@ export async function saveSkuDay(
           await client.query(`delete from sku_pack_day where sku_id = $1 and day = $2`, [r.sku_id, date]);
           continue;
         }
+        // our batch number for this SKU's packing of the day (db/145); a number once given is kept as printed
+        const s = sku.rows[0];
+        const no = s.made_outside ? null : batchNo(date, s.batch_product, s.batch_size);
+        const shelf = s.shelf_life_days ?? null;
         await client.query(
-          `insert into sku_pack_day (scenario_id, sku_id, day, cases, loose_pcs, bulk_batch_id) values ($1, $2, $3, $4, $5, $6)
-           on conflict (sku_id, day) do update set cases = excluded.cases, loose_pcs = excluded.loose_pcs, bulk_batch_id = excluded.bulk_batch_id`,
-          [scenario, r.sku_id, date, cases, loose, batch],
+          `insert into sku_pack_day (scenario_id, sku_id, day, cases, loose_pcs, bulk_batch_id, batch_no, shelf_days, ubd)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           on conflict (sku_id, day) do update set cases = excluded.cases, loose_pcs = excluded.loose_pcs, bulk_batch_id = excluded.bulk_batch_id,
+             batch_no = coalesce(sku_pack_day.batch_no, excluded.batch_no),
+             shelf_days = case when sku_pack_day.batch_no is null then excluded.shelf_days else sku_pack_day.shelf_days end,
+             ubd = case when sku_pack_day.batch_no is null then excluded.ubd else sku_pack_day.ubd end`,
+          [scenario, r.sku_id, date, cases, loose, batch, no, shelf, no ? ubdOf(date, shelf) : null],
         );
       }
     });
@@ -129,7 +139,10 @@ export async function saveSkuDay(
  */
 export async function saveSku(
   id: string,
-  v: { pcs_per_case: string; cases_only?: boolean; made_outside?: boolean; bulk_product_id: string; bulk_qty_per_pc: string; pack_rate_per_pc: string; is_active: boolean },
+  v: {
+    pcs_per_case: string; cases_only?: boolean; made_outside?: boolean; bulk_product_id: string; bulk_qty_per_pc: string; pack_rate_per_pc: string; is_active: boolean;
+    batch_product?: string; batch_size?: string;
+  },
 ): Promise<Result> {
   try {
     const scenario = await activeScenarioId();
@@ -142,11 +155,23 @@ export async function saveSku(
       const ok = await query(`select 1 from bulk_product where id = $1 and scenario_id = $2`, [bulk, scenario]);
       if (!ok.length) throw new Error("That bulk product no longer exists - reload the page");
     }
+    // batch letters (db/145): both or neither, and no other SKU may have the same pair
+    const letters = v.batch_product === undefined && v.batch_size === undefined;
+    const bp = batchLetter(v.batch_product, "Batch product letter");
+    const bs = batchLetter(v.batch_size, "Batch size letter");
+    if (!letters && Boolean(bp) !== Boolean(bs)) throw new Error("Give both batch letters (product and size), or neither");
+    if (bp && bs) {
+      const other = await query<{ name: string }>(
+        `select name from sku where scenario_id = $1 and batch_product = $2 and batch_size = $3 and id <> $4 limit 1`, [scenario, bp, bs, id]);
+      if (other.length) throw new Error(`${other[0].name} already has batch letters ${bp} ... ${bs}. Pick another size letter so batch numbers never clash`);
+    }
     await query(
       `update sku set pcs_per_case = $2, bulk_product_id = $3, bulk_qty_per_pc = $4, is_active = $5, pack_rate_per_pc = $7,
-              cases_only = coalesce($8::boolean, cases_only), made_outside = coalesce($9::boolean, made_outside)
+              cases_only = coalesce($8::boolean, cases_only), made_outside = coalesce($9::boolean, made_outside),
+              batch_product = case when $10::boolean then batch_product else nullif($11, '') end,
+              batch_size = case when $10::boolean then batch_size else nullif($12, '') end
         where id = $1 and scenario_id = $6`,
-      [id, pcs, bulk, perPc, v.is_active, scenario, packRate, v.cases_only ?? null, v.made_outside ?? null],
+      [id, pcs, bulk, perPc, v.is_active, scenario, packRate, v.cases_only ?? null, v.made_outside ?? null, letters, bp, bs],
     );
     revalidatePath("/daily", "layout");
     return { ok: true };

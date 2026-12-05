@@ -29,6 +29,7 @@ export const RESOURCES: Resource[] = [
   { key: "tanks.dashboard", label: "Dashboard", group: "Tanks", path: "/tanks/dashboard" },
   { key: "production", label: "Daily batches", group: "Production", path: "/daily" },
   { key: "production.sku", label: "SKU packing", group: "Production", path: "/daily/sku" },
+  { key: "production.batches", label: "Batches (batch no, MFD, UBD)", group: "Production", path: "/daily/batches" },
   { key: "production.products", label: "Products & ingredients", group: "Production", path: "/daily/products" },
   { key: "production.dashboard", label: "Dashboard", group: "Production", path: "/daily/dashboard" },
   { key: "fuel", label: "Fuel - overview", group: "Fuel", path: "/fuel" },
