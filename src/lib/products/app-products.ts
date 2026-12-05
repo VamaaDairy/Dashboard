@@ -37,7 +37,8 @@ const cut = (s: string, m: RegExpExecArray) => s.slice(0, m.index) + " " + s.sli
 
 /**
  * "Gaia Toned Milk 500 ml" -> { name: "Gaia Toned Milk", size: "500 ml" }; "Gaia Shahi Rabdi 80g-Box 6Pc" ->
- * { name: "Gaia Shahi Rabdi Box", size: "6 x 80 g" }. A name without a quantity keeps its name and has no size.
+ * { name: "Gaia Shahi Rabdi", size: "6 x 80 g" }: in a multi-pack the size says it all, so "Box" / "Tray" goes.
+ * A name without a quantity keeps its name (and its "Box") and has no size.
  */
 export function splitSize(full: string): { name: string; size: string | null } {
   let rest = full;
@@ -52,6 +53,8 @@ export function splitSize(full: string): { name: string; size: string | null } {
     size = size ? `${n[1]} x ${size}` : `${n[1]} pc`;
     rest = cut(rest, n);
   }
+  // "6 x 80 g" already says it is a pack: the word for the pack is left out of the name
+  if (size?.includes(" x ")) rest = rest.replace(/\b(box|tray)\b/gi, " ");
   const name = rest
     .replace(/\s*[-–,]\s*(?=\s|$)/g, " ")
     .replace(/(^|\s)[-–](?=\S)/g, "$1")
