@@ -29,6 +29,8 @@ export interface LedgerEntry {
   balance: number;
   /** the voucher itself as Tally holds it (number, items, tax and other ledger lines, bills set against) */
   voucher?: TallyVoucher;
+  /** in a party's ledgers put together: which of its Tally ledgers this entry is in ("2025-26 · Fresh") */
+  from?: string;
 }
 
 export interface DistLedger {
