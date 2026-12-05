@@ -30,8 +30,7 @@ export const customerJson = (c: Customer) => ({
 });
 
 const BLOCKED = "This account is blocked. Please contact Gaia Dairy.";
-/** An account brought over from the old system has no PIN until its owner claims it with "Create account". */
-const UNCLAIMED = "Your Gaia account is already set up. Tap \"Create account\", verify your number with the SMS code and choose a PIN - your details are kept.";
+const NO_ACCOUNT = "No account with this number yet. Create one to continue.";
 
 const MAX_TRIES = 5;
 const LOCK_MINUTES = 15;
@@ -55,20 +54,24 @@ export async function customerLogin(phone: string, pin: string, name: string, mo
   const token = randomBytes(32).toString("hex");
 
   if (c?.blocked) return { ok: false, status: 403, error: BLOCKED };
-  // an imported account: "Create account" with the SMS code claims it - the PIN is set and the details are theirs
+  // An account brought over from the old system has no PIN yet. To the customer it is a new number like any other:
+  // signing in says there is no account, and "Create account" (SMS code, name, PIN) makes it theirs, with the
+  // address and wallet we already hold attached. The name they type is the one used; the old one stays on record.
   if (c && c.pin_hash === null) {
-    if (mode !== "signup") return { ok: false, status: 409, error: UNCLAIMED };
+    if (mode !== "signup") return { ok: false, status: 404, error: NO_ACCOUNT };
+    if (name.length < 2) return { ok: false, status: 400, error: "Enter your name to create your account." };
     if (!/^\d{6}$/.test(otp) || !(await consumeOtp(phone, "signup", otp))) return { ok: false, status: 401, error: OTP_WRONG };
     const claimed = await one<Customer>(
-      `update shop_customer set pin_hash = $2, name = case when coalesce(trim(name), '') = '' then $3 else name end,
+      `update shop_customer set pin_hash = $2, name = $3,
+              legacy = case when coalesce(trim(name), '') <> '' and name <> $3 then coalesce(legacy, '{}'::jsonb) || jsonb_build_object('Name there', name) else legacy end,
               failed_tries = 0, locked_until = null, last_login = now()
         where id = $1 and pin_hash is null returning ${COLS}`,
-      [c.id, hashPin(pin), name.slice(0, 80) || "Gaia customer"],
+      [c.id, hashPin(pin), name.slice(0, 80)],
     );
     if (!claimed) return { ok: false, status: 409, error: "This number already has an account. Please sign in." };
     await query(`insert into shop_customer_session (token, customer_id) values ($1, $2)`, [token, claimed.id]);
     await query(`update shop_order set customer_id = $1 where customer_id is null and phone = $2`, [claimed.id, phone]);
-    return { ok: true, token, customer: claimed, created: false };
+    return { ok: true, token, customer: claimed, created: true };
   }
 
   if (c && mode === "signup") return { ok: false, status: 409, error: "This number already has an account. Please sign in." };
@@ -112,8 +115,9 @@ export async function customerLogin(phone: string, pin: string, name: string, mo
  * the wrong-PIN lock is lifted, and every other phone is signed out (whoever knew the old PIN loses access).
  */
 export async function resetPin(phone: string, otp: string, pin: string): Promise<LoginResult> {
-  const c = await one<Customer & { blocked: boolean }>(`select ${COLS}, blocked from shop_customer where phone = $1`, [phone]);
-  if (!c) return { ok: false, status: 404, error: "No account with this number yet. Create one to continue." };
+  // an account not yet claimed is, to the customer, no account: it is made theirs through "Create account"
+  const c = await one<Customer & { blocked: boolean }>(`select ${COLS}, blocked from shop_customer where phone = $1 and pin_hash is not null`, [phone]);
+  if (!c) return { ok: false, status: 404, error: NO_ACCOUNT };
   if (c.blocked) return { ok: false, status: 403, error: BLOCKED };
   if (!(await consumeOtp(phone, "reset", otp))) return { ok: false, status: 401, error: OTP_WRONG };
   const token = randomBytes(32).toString("hex");
