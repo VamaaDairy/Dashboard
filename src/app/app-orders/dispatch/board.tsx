@@ -10,7 +10,7 @@ import { PLAN_SOLID } from "@/components/shop/RouteMap";
 import type { DispatchOrder, Trip } from "@/lib/dispatch";
 import type { LngLat } from "@/lib/shop/track";
 import { cn } from "@/lib/utils";
-import { cancelTripAction, createTripAction, previewTripRoadAction } from "./actions";
+import { cancelTripAction, confirmDispatchAction, createTripAction, previewTripRoadAction } from "./actions";
 import { ScreenBox } from "./screen";
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -40,6 +40,8 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
 }) {
   const router = useRouter();
   const waiting = orders.filter((o) => o.tripId === null);
+  // trips made when MIS sent the day, waiting for Logistics to confirm the dispatch
+  const waitingDispatch = trips.filter((t) => t.status === "planned" && !t.dispatchedAt && t.transporter && t.stops.length);
   const routes = useMemo(() => {
     const m = new Map<string, DispatchOrder[]>();
     for (const o of waiting) m.set(o.route, [...(m.get(o.route) ?? []), o]);
@@ -203,7 +205,14 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
         </section>
 
         <section className="space-y-3">
-          <h2 className="text-[15px] font-semibold">Trips</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-[15px] font-semibold">Trips</h2>
+            {canEdit && waitingDispatch.length > 1 ? (
+              <button type="button" disabled={pending}
+                onClick={() => { if (window.confirm(`Confirm the dispatch of ${waitingDispatch.length} trips? Each goes to its transporter's app.`)) start(async () => { const r = await confirmDispatchAction(waitingDispatch.map((t) => t.id)); if (!r.ok) window.alert(r.error); router.refresh(); }); }}
+                className="ml-auto h-8 rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground disabled:opacity-60">Confirm all {waitingDispatch.length}</button>
+            ) : null}
+          </div>
           {!trips.length ? (
             <div className="rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
               <Truck className="mx-auto mb-2 size-6" />No trips for this day yet. Tick orders on the left to plan one.
@@ -227,11 +236,17 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-x-3 text-[12px] text-muted-foreground">
                   <span>{done}/{t.stops.length} stops done</span>
-                  {t.status === "planned" ? <span className={t.loadedAt ? "text-foreground" : ""}>{t.loadedAt ? `Load accepted ${time(t.loadedAt)}${t.loadedBy ? ` by ${t.loadedBy}` : ""}` : "Load not accepted yet"}</span> : null}
+                  {t.status === "planned" ? <span className={t.dispatchedAt ? "text-foreground" : ""}>{t.dispatchedAt ? `Dispatched ${time(t.dispatchedAt)}${t.dispatchedBy ? ` by ${t.dispatchedBy}` : ""}` : "Waiting for Logistics"}</span> : null}
+                  {t.status === "planned" && t.dispatchedAt ? <span className={t.loadedAt ? "text-foreground" : ""}>{t.loadedAt ? `Load accepted ${time(t.loadedAt)}${t.loadedBy ? ` by ${t.loadedBy}` : ""}` : "Load not accepted yet"}</span> : null}
                   {t.startedAt ? <span>Left {time(t.startedAt)}</span> : null}
                   {t.endedAt ? <span>Back {time(t.endedAt)}</span> : null}
                 </div>
                 <div className="mt-3 flex gap-2">
+                  {canEdit && t.status === "planned" && !t.dispatchedAt ? (
+                    <button type="button" disabled={pending}
+                      onClick={() => start(async () => { const r = await confirmDispatchAction([t.id]); if (!r.ok) window.alert(r.error); router.refresh(); })}
+                      className="h-8 rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground disabled:opacity-60">Confirm dispatch</button>
+                  ) : null}
                   <Link href={`/app-orders/dispatch/${t.id}`} className="inline-flex h-8 items-center rounded-lg border border-input px-3 text-[13px] hover:bg-muted">{t.status === "on_the_way" ? "Track" : "Open"}</Link>
                   {canEdit && (t.status === "planned" || t.status === "on_the_way") ? (
                     <button type="button" disabled={pending}

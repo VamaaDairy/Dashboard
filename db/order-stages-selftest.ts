@@ -1,5 +1,6 @@
 /**
- * Self-test of an order's road (src/lib/dispatch trackingOf): placed -> confirmed -> (on a planned trip: still confirmed)
+ * Self-test of an order's road (src/lib/dispatch trackingOf): placed -> confirmed -> (on a planned trip: still confirmed;
+ * Logistics confirms the dispatch before the transporter sees it)
  * -> dispatched / out for delivery once the trip starts -> delivered, the next stop then out for delivery; older apps
  * keep reading "dispatched". Local database only; everything it makes is removed again.
  *
@@ -14,7 +15,7 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
   const { one, query, pool } = await import("@/lib/db");
   const { placeDistOrder, catalogFor } = await import("@/lib/distributor");
   const { confirmOrders } = await import("@/lib/orders/direct");
-  const { acceptLoad, createTrip, startTrip, finishStop, trackingOf } = await import("@/lib/dispatch");
+  const { acceptLoad, confirmDispatch, createTrip, startTrip, finishStop, trackingOf, transporterTrips } = await import("@/lib/dispatch");
   const dist = (await one<{ uid: string; name: string }>(`select f.uid, f.name from fp_firm f join fp_channel ch on ch.uid = f.channel_uid where f.active = 1 and upper(ch.channel_code) <> 'RT' and ch.level > 1 order by f.name limit 1`))!;
   const buyer = { id: 0, kind: "distributor", firmUid: dist.uid, staffUid: null, name: dist.name, phone: "" } as const;
   const sku = (((await catalogFor(buyer as never, dist.uid)) ?? []) as Array<{ sku: string }>)[0].sku;
@@ -33,9 +34,18 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     check(JSON.stringify(await step()) === '["confirmed","confirmed"]', `confirmed: ${await step()}`);
     // MIS sends them to Logistics (db/139) before they can go on a trip; just these two, not the rest of that day
     await query(`insert into route_order_sent (order_uid, delivery_date, lot, sent_by) select u, current_date + 1, 1, 'test' from unnest($1::uuid[]) u`, [uids]);
-    const t = await createTrip({ date: "2030-01-01", routeId: null, routeName: "Stage test", orderUids: uids, transporterId: rider, vehicleNo: null, notes: null }, "test");
+    const t = await createTrip({ date: "2030-01-01", routeId: null, routeName: "Stage test", orderUids: uids, transporterId: rider, vehicleNo: null, notes: null }, "test", { confirmed: false });
     if (!t.ok) throw new Error(t.error);
     tripId = t.id;
+    // made as when MIS sends the day: it waits for Logistics, and the transporter does not see it yet
+    const mine = async () => (await transporterTrips(rider)).some((x) => x.id === t.id);
+    check(!(await mine()), "a trip waiting for Logistics is not in the transporter's app");
+    const before = await acceptLoad(rider, t.id, []);
+    check(!before.ok && /Logistics/.test(before.ok ? "" : before.error), "the load cannot be accepted before Logistics confirms the dispatch");
+    check((await confirmDispatch(t.id, "Logistics test")).ok, "Logistics confirms the dispatch");
+    const got = await one<{ by: string | null }>(`select dispatched_by as by from dist_trip where id = $1`, [t.id]);
+    check(got?.by === "Logistics test", "who confirmed it is kept");
+    check(await mine(), "then the trip is in the transporter's app");
     check(JSON.stringify(await step()) === '["confirmed","confirmed"]', `on a planned trip, still confirmed (waiting to leave): ${await step()}`);
     // the trip cannot start before its load is accepted at the plant
     const early = await startTrip(rider, t.id, { lat: 21.18, lng: 82.13 });
