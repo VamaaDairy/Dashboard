@@ -14,6 +14,7 @@ import { CUSTOMER_KINDS, firmOrders, firmProfile, servedFirms } from "@/lib/cust
 import { chainOf } from "@/lib/customers/chains";
 import { firmExtras, firmMore, type FirmExtras, type TimelineItem } from "@/lib/profiles";
 import { LEDGER_MONTHS, distLedger, type DistLedger } from "@/lib/distributor/ledger";
+import { ledgerFamily, ledgerTag, type FamilyLedger } from "@/lib/tally/ledger-family";
 import type { TallyVoucher, VoucherParty } from "@/lib/tally/vouchers";
 import { cn } from "@/lib/utils";
 import { VoucherSheet } from "@/components/profile/VoucherSheet";
@@ -45,6 +46,9 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   // their account in Tally, read only when the Ledger tab is open
   const months = (LEDGER_MONTHS as readonly number[]).includes(Number(sp.months)) ? Number(sp.months) : 3;
   const ledger = tab === "ledger" && f.tallyName ? await distLedger(f.tallyName, months) : null;
+  // the same party's earlier ledgers in Tally (a new one each year, Fresh / Ghee apart), shown under the current one
+  const family = tab === "ledger" && f.tallyName ? await ledgerFamily(f.tallyName) : [];
+  const earlier = await Promise.all(family.map(async (l) => ({ l, ledger: await distLedger(l.name, months) })));
   const more = await firmMore(uid, f.name);
   // one store of a chain (several stores billed to one Tally ledger)
   const storeChain = await chainOf(uid);
@@ -98,7 +102,19 @@ export default async function FirmProfilePage({ params, searchParams }: { params
         </>
       ) : null}
 
-      {tab === "ledger" ? <TallyLedger name={f.tallyName} ledger={ledger} months={months} base={`${base}?tab=ledger`} open={Number(sp.v) || null} /> : null}
+      {tab === "ledger" ? <TallyLedger name={f.tallyName} ledger={ledger} months={months} base={`${base}?tab=ledger`} open={Number(sp.v) || null}
+        title={family.length ? `Current ledger · ${ledgerTag(f.tallyName ?? "")}` : undefined} /> : null}
+      {tab === "ledger" && f.tallyName && family.length ? (
+        <>
+          <AllLedgers current={f.tallyName} closing={ledger?.closing ?? null} family={family} />
+          {earlier.map(({ l, ledger: el }) => (
+            <div key={l.name} className="space-y-4 border-t-2 border-dashed border-border pt-6">
+              <TallyLedger name={l.name} ledger={el} months={months} base={`${base}?tab=ledger`} open={Number(sp.v) || null}
+                title={`Earlier ledger · ${l.tag}`} />
+            </div>
+          ))}
+        </>
+      ) : null}
 
       {tab === "sales" ? (
         <>
@@ -367,8 +383,8 @@ const readTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZo
  * and adjustment with the balance after it, newest first. Read from Tally (nothing written); the last copy shows when
  * Tally can't be reached.
  */
-function TallyLedger({ name, ledger, months, base, open }: { name: string | null; ledger: DistLedger | null; months: number; base: string; open: number | null }) {
-  if (!name) return <Card title="Ledger (Tally)"><Empty>No Tally name is set for this customer, so its Tally ledger can&apos;t be read. Add it with Edit (Tally name).</Empty></Card>;
+function TallyLedger({ name, ledger, months, base, open, title = "Ledger (Tally)" }: { name: string | null; ledger: DistLedger | null; months: number; base: string; open: number | null; title?: string }) {
+  if (!name) return <Card title={title}><Empty>No Tally name is set for this customer, so its Tally ledger can&apos;t be read. Add it with Edit (Tally name).</Empty></Card>;
   const periods = (
     <div className="flex gap-4 text-[13px]">
       {LEDGER_MONTHS.map((m) => (
@@ -379,7 +395,7 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
       ))}
     </div>
   );
-  if (!ledger) return <Card title="Ledger (Tally)" note={name} action={periods}><Empty>Tally can&apos;t be reached right now, and this ledger hasn&apos;t been read before. Try again once Tally is open on the server.</Empty></Card>;
+  if (!ledger) return <Card title={title} note={name} action={periods}><Empty>Tally can&apos;t be reached right now, and this ledger hasn&apos;t been read before. Try again once Tally is open on the server.</Empty></Card>;
   const rows = [...ledger.entries].reverse();
   const at = (id: number) => `${base}&months=${months}&v=${id}`;
   const back = `${base}&months=${months}`;
@@ -396,7 +412,7 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
         { label: "Paid & credited", value: rs(ledger.totals.credit), note: count(ledger.entries.filter((e) => e.credit > 0).length) },
         { label: "Closing", value: owedText(ledger.closing), note: day(ledger.to) ?? undefined },
       ]} />
-      <Card title="Ledger (Tally)" note={ledger.partial ? `${name} · older entries are still being copied from Tally: shown from ${day(ledger.from)}` : name} action={periods}>
+      <Card title={title} note={ledger.partial ? `${name} · older entries are still being copied from Tally: shown from ${day(ledger.from)}` : name} action={periods}>
         {rows.length ? (
           <Table head={["Date", "Entry", "Voucher no.", "Particulars", "Debit", "Credit", "Balance"]} right={[4, 5, 6]}>
             {rows.map((e, i) => {
@@ -426,6 +442,41 @@ function TallyLedger({ name, ledger, months, base, open }: { name: string | null
         </VoucherSheet>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Every Tally ledger of the party side by side: the current one (linked in the Customer Master) and the earlier ones
+ * (a new ledger each year, Fresh / Ghee apart), each with its span and what it owes now, and the total across them.
+ */
+function AllLedgers({ current, closing, family }: { current: string; closing: number | null; family: FamilyLedger[] }) {
+  const total = (closing ?? 0) + family.reduce((s, l) => s + l.closing, 0);
+  const span = (l: { first: string | null; last: string | null }) => (l.first ? `${day(l.first)} – ${day(l.last)}` : "No entries");
+  return (
+    <Card title="All ledgers of this party in Tally" note="The same party under a new ledger each year, and Fresh / Ghee apart. Each is shown below on its own.">
+      <Table head={["Ledger", "Which", "Entries between", "Entries", "Owes now"]} right={[3, 4]}>
+        <tr>
+          <td className={`${td} font-medium text-foreground`}>{current}</td>
+          <td className={td}><Tag>Current · {ledgerTag(current)}</Tag></td>
+          <td className={`${td} text-foreground/70`}>Linked to this customer</td>
+          <td className={tdNum}></td>
+          <td className={tdNum}>{closing === null ? "—" : owedText(closing)}</td>
+        </tr>
+        {family.map((l) => (
+          <tr key={l.name}>
+            <td className={td}>{l.name}</td>
+            <td className={td}>Earlier · {l.tag}</td>
+            <td className={`${td} whitespace-nowrap text-foreground/70`}>{span(l)}</td>
+            <td className={tdNum}>{l.entries.toLocaleString("en-IN")}</td>
+            <td className={tdNum}>{owedText(l.closing)}</td>
+          </tr>
+        ))}
+        <tr className="border-t-2 border-border">
+          <td className={`${td} font-semibold text-foreground`} colSpan={4}>All ledgers together</td>
+          <td className={`${tdNum} font-semibold text-foreground`}>{owedText(total)}</td>
+        </tr>
+      </Table>
+    </Card>
   );
 }
 
