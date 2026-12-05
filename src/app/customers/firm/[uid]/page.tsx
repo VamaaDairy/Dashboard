@@ -18,11 +18,13 @@ import { combineLedgers, ledgerFamily, securityDeposit } from "@/lib/tally/ledge
 import type { TallyVoucher, VoucherParty } from "@/lib/tally/vouchers";
 import { cn } from "@/lib/utils";
 import { VoucherSheet } from "@/components/profile/VoucherSheet";
+import { BILL_FILTERS, BillWisePayments, type BillFilter } from "@/components/profile/BillWise";
+import { hasBillWise, loadBillWise } from "@/lib/tally/bill-wise";
 
 export const dynamic = "force-dynamic";
 
 const LOGIN: Record<string, string> = { distributor: "Distributor app", retailer: "Retailer app", salesman: "Sales officer" };
-const TABS = ["overview", "ledger", "sales", "prices", "network", "accounts", "activity"] as const;
+const TABS = ["overview", "ledger", "bills", "sales", "prices", "network", "accounts", "activity"] as const;
 const SOURCE: Record<string, string> = { retailer: "Retailer price", distributor: "Distributor price", product: "Base DP, no price set" };
 type Tab = (typeof TABS)[number];
 
@@ -31,12 +33,14 @@ type Tab = (typeof TABS)[number];
  * header and key numbers, then activity in tabs (overview, orders and money, network, accounts and records,
  * history) beside a column with their contact, business and sales details.
  */
-export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string; v?: string }> }) {
+export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string; v?: string; bw?: string; from?: string; to?: string; q?: string; b?: string }> }) {
   const { uid } = await params;
   const sp = await searchParams;
-  const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
   const f = await firmProfile(uid);
   if (!f) notFound();
+  // bill-wise payments: only for the parties whose payments are followed bill by bill (RRL, D-Mart, SKM)
+  const billWise = hasBillWise(f.tallyName);
+  const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") && (sp.tab !== "bills" || billWise) ? (sp.tab as Tab) : "overview";
   const me = await userFromToken((await cookies()).get("session")?.value);
   const [orders, served, x] = await Promise.all([
     firmOrders(uid),
@@ -47,6 +51,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   const months = (LEDGER_MONTHS as readonly number[]).includes(Number(sp.months)) ? Number(sp.months) : 3;
   // the same party's other ledgers in Tally (a new one each year, Fresh / Ghee apart): all of them make its account
   const family = f.tallyName ? await ledgerFamily(f.tallyName) : [];
+  const bills = tab === "bills" && f.tallyName ? await loadBillWise([f.tallyName, ...family.map((l) => l.name)]) : null;
   const own = tab === "ledger" && f.tallyName ? await distLedger(f.tallyName, months) : null;
   // the Ledger tab: every ledger's entries together, in date order, one running balance
   const ledger = tab === "ledger" && f.tallyName && family.length
@@ -89,6 +94,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
       <Tabs base={base} on={tab} tabs={[
         { key: "overview", label: "Overview" },
         { key: "ledger", label: "Ledger (Tally)" },
+        ...(billWise ? [{ key: "bills", label: "Bill-wise payments" }] : []),
         { key: "sales", label: "Orders & money", count: x.stats.orders },
         { key: "prices", label: "Prices", count: more.prices.length },
         { key: "network", label: serves ? "Network" : "Served by", count: serves ? x.network.total : undefined },
@@ -111,6 +117,14 @@ export default async function FirmProfilePage({ params, searchParams }: { params
 
       {tab === "ledger" ? <TallyLedger name={f.tallyName} ledger={ledger} months={months} base={`${base}?tab=ledger`} open={Number(sp.v) || null}
         title={family.length ? `Ledger (Tally) · all ${family.length + 1} ledgers together` : undefined} /> : null}
+
+      {tab === "bills" && bills ? (
+        <BillWisePayments data={bills} base={base}
+          filter={BILL_FILTERS.some((x) => x.key === sp.bw) ? (sp.bw as BillFilter) : "all"}
+          from={sp.from === "all" || /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from! : null}
+          to={/^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? sp.to! : null}
+          find={sp.q ?? ""} open={sp.b ?? null} />
+      ) : null}
 
       {tab === "sales" ? (
         <>
