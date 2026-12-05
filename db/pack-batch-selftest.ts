@@ -96,6 +96,16 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     check(list.some((r) => r.batch_no === "AZ05LIY" && r.ubd === "2026-12-22" && r.pieces === 132), "Batches page lists the day's batches with pieces");
     const found = await packBatches("2000-01-01", "2000-01-01", "AZ05LIX");
     check(found.length === 1 && found[0].mfd === day, "Batches page finds a batch by its number on any day");
+
+    // stock is the confirmed batches, in full until their UBD (sales not taken off)
+    const { batchStock } = await import("@/lib/production/pack-batches");
+    const inDate = await batchStock("2026-12-06");
+    const sa = inDate.find((x) => x.sku_code === "ST-901");
+    check(sa?.pieces === 132 && sa.batches.length === 1 && sa.batches[0].batch_no === "AZ05LIY", "stock shows the batch in full while in date");
+    check(!inDate.some((x) => x.sku_code === "ST-903" || x.sku_code === "ST-904"), "stock leaves out packing with no batch number");
+    check(!(await batchStock("2026-12-23")).some((x) => x.sku_code === "ST-901"), "a batch leaves stock the day after its UBD");
+    check((await batchStock("2026-12-23", true)).some((x) => x.sku_code === "ST-901"), "and shows under past UBD");
+    check(!(await batchStock("2026-12-04")).some((x) => x.sku_code === "ST-901"), "a batch is not in stock before its MFD");
   } finally {
     if (made.skus.length) {
       await query(`delete from sku_pack_material where sku_id = any($1::uuid[])`, [made.skus]);

@@ -1,7 +1,6 @@
-import { MasterPage } from "@/components/masters/MasterPage";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-export default function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return <MasterPage slug="stockView" searchParams={searchParams} />;
+/** The old ERP stock view: stock is now our own batch-wise stock. */
+export default function Page() {
+  redirect("/daily/stock");
 }
