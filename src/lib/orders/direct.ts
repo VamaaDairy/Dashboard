@@ -8,7 +8,6 @@ import { unitsText, type Units } from "@/lib/distributor/packs";
 import { listAllProducts } from "@/lib/shop/catalog";
 import { redraftInvoice } from "@/lib/distributor/invoice";
 import { syncOrderLedger } from "@/lib/books";
-import { notifyStaff } from "@/lib/push";
 import { tellBuyersOf, tellOfficers } from "./notify";
 import { CANCELLED, CONFIRMED, decideOrder } from "./primary";
 
@@ -174,14 +173,9 @@ const event = (c: PoolClient, uid: string, action: OrderEvent["action"], who: Ac
     [uid, action, who.name, who.kind, note?.trim() ? note.trim().slice(0, 300) : null, changes ? JSON.stringify(changes) : null],
   );
 
-/** Tells the buyer's phone(s) about an office action. Never throws. */
-/** Tells the sales officer who booked the order (Gaia Salesforce app), with the party's name. */
+/** Tells the order's sales officer (Gaia Salesforce app: the one who booked it, else the party's own), with the party's name. */
 async function tellOfficer(uid: string, title: string, body: string) {
-  const o = await one<{ staff: string | null; party: string }>(
-    `select b.staff_uid as staff, f.name as party from fp_booking_order b join fp_firm f on f.uid = b.from_firm_uid where b.uid = $1 and b.app_kind = 'salesman'`,
-    [uid],
-  );
-  if (o?.staff) await notifyStaff(o.staff, { title, body: `${o.party} · ${body}`, data: { type: "order" } });
+  await tellOfficers([uid], () => ({ title, body }));
 }
 
 /** Tells the buyer: every app sign-in of its firm (also for an order a sales officer booked for it). Never throws. */

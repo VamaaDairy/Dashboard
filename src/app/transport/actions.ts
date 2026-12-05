@@ -142,12 +142,15 @@ export async function deleteVehicle(id: string): Promise<Result> {
   });
 }
 
-/** Which Gaia Delivery app login gets a route's trips ("" = none: its trips are planned by hand in Dispatch). */
+/** Which Gaia Delivery app login gets a route's trips ("" = none: its trips are planned by hand in Dispatch). One login drives one route. */
 export async function setRouteLogin(routeId: number, riderId: string): Promise<Result> {
   return guard(async () => {
     if (riderId) {
       const ok = await query(`select 1 from shop_rider where id = $1 and kind = 'transporter' and active`, [Number(riderId)]);
       if (!ok.length) throw new Error("Pick an active transporter login");
+      // one login, one fixed route: the driver sees only that route's trips
+      const other = await query<{ name: string }>(`select name from route_order_route where rider_id = $1 and id <> $2 limit 1`, [Number(riderId), routeId]);
+      if (other.length) throw new Error(`That login already has the ${other[0].name} route. Each route needs its own login: add one under Transporters`);
     }
     const r = await query(`update route_order_route set rider_id = $2 where id = $1 returning id`, [routeId, riderId ? Number(riderId) : null]);
     if (!r.length) throw new Error("That route is gone");
