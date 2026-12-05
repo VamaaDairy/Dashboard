@@ -14,7 +14,7 @@ import { CUSTOMER_KINDS, firmOrders, firmProfile, servedFirms } from "@/lib/cust
 import { chainOf } from "@/lib/customers/chains";
 import { firmExtras, firmMore, type FirmExtras, type TimelineItem } from "@/lib/profiles";
 import { LEDGER_MONTHS, distLedger, type DistLedger } from "@/lib/distributor/ledger";
-import { ledgerFamily, ledgerTag, type FamilyLedger } from "@/lib/tally/ledger-family";
+import { combineLedgers, ledgerFamily, securityDeposit } from "@/lib/tally/ledger-family";
 import type { TallyVoucher, VoucherParty } from "@/lib/tally/vouchers";
 import { cn } from "@/lib/utils";
 import { VoucherSheet } from "@/components/profile/VoucherSheet";
@@ -45,10 +45,15 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   ]);
   // their account in Tally, read only when the Ledger tab is open
   const months = (LEDGER_MONTHS as readonly number[]).includes(Number(sp.months)) ? Number(sp.months) : 3;
-  const ledger = tab === "ledger" && f.tallyName ? await distLedger(f.tallyName, months) : null;
-  // the same party's earlier ledgers in Tally (a new one each year, Fresh / Ghee apart), shown under the current one
-  const family = tab === "ledger" && f.tallyName ? await ledgerFamily(f.tallyName) : [];
-  const earlier = await Promise.all(family.map(async (l) => ({ l, ledger: await distLedger(l.name, months) })));
+  // the same party's other ledgers in Tally (a new one each year, Fresh / Ghee apart): all of them make its account
+  const family = f.tallyName ? await ledgerFamily(f.tallyName) : [];
+  const own = tab === "ledger" && f.tallyName ? await distLedger(f.tallyName, months) : null;
+  // the Ledger tab: every ledger's entries together, in date order, one running balance
+  const ledger = tab === "ledger" && f.tallyName && family.length
+    ? combineLedgers([{ name: f.tallyName, ledger: own }, ...(await Promise.all(family.map(async (l) => ({ name: l.name, ledger: await distLedger(l.name, months) }))))])
+    : own;
+  // their security deposit in Tally (its own SD ledger): shown as a number of its own, never in the outstanding
+  const deposit = await securityDeposit([f.tallyName, ...family.map((l) => l.name), f.name].filter((n): n is string => !!n));
   const more = await firmMore(uid, f.name);
   // one store of a chain (several stores billed to one Tally ledger)
   const storeChain = await chainOf(uid);
@@ -58,7 +63,9 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   const base = `/customers/firm/${f.uid}`;
   const serves = f.kind !== "retailers";
   const records = f.logins.length + (f.routeParty ? 1 : 0) + x.sameMobile.d2c.length + x.sameMobile.whatsapp.length + x.sameMobile.firms.length + x.creditNotes.length + x.complaints.length;
-  const owes = x.tally?.balance ?? (x.ledger.entries.length ? x.ledger.balance : null);
+  // what they owe across all their Tally ledgers (the current one and the earlier years / Fresh / Ghee); never the deposit
+  const tallyOwes = x.tally?.balance != null ? Math.round((x.tally.balance + family.reduce((t, l) => t + l.closing, 0)) * 100) / 100 : null;
+  const owes = tallyOwes ?? (x.ledger.entries.length ? x.ledger.balance : null);
   const chain = x.chain.map((c) => ({ href: `/customers/firm/${c.uid}`, name: c.name, sub: c.kind }));
 
   const ordersTable = (list: typeof orders) => list.length ? (
@@ -103,18 +110,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
       ) : null}
 
       {tab === "ledger" ? <TallyLedger name={f.tallyName} ledger={ledger} months={months} base={`${base}?tab=ledger`} open={Number(sp.v) || null}
-        title={family.length ? `Current ledger · ${ledgerTag(f.tallyName ?? "")}` : undefined} /> : null}
-      {tab === "ledger" && f.tallyName && family.length ? (
-        <>
-          <AllLedgers current={f.tallyName} closing={ledger?.closing ?? null} family={family} />
-          {earlier.map(({ l, ledger: el }) => (
-            <div key={l.name} className="space-y-4 border-t-2 border-dashed border-border pt-6">
-              <TallyLedger name={l.name} ledger={el} months={months} base={`${base}?tab=ledger`} open={Number(sp.v) || null}
-                title={`Earlier ledger · ${l.tag}`} />
-            </div>
-          ))}
-        </>
-      ) : null}
+        title={family.length ? `Ledger (Tally) · all ${family.length + 1} ledgers together` : undefined} /> : null}
 
       {tab === "sales" ? (
         <>
@@ -349,7 +345,12 @@ export default async function FirmProfilePage({ params, searchParams }: { params
           serves
             ? { label: "Customers served", value: x.network.total.toLocaleString("en-IN"), note: `${x.network.direct} directly` }
             : { label: "Average order", value: x.stats.orders ? rs(x.stats.value / x.stats.orders) : "—" },
-          { label: "Outstanding", value: owes === null ? "—" : rs(owes), note: x.tally ? (x.tally.error ? "Tally not reachable" : "from Tally") : x.ledger.entries.length ? "app ledger" : "no ledger linked" },
+          { label: "Outstanding", value: owes === null ? "—" : rs(owes), note: x.tally ? (x.tally.error ? "Tally not reachable" : family.length ? `all ${family.length + 1} Tally ledgers` : "from Tally") : x.ledger.entries.length ? "app ledger" : "no ledger linked" },
+          // kept apart from the outstanding: a deposit is not money owed
+          ...(deposit ? [{
+            label: "Security deposit", value: rs(deposit.amount),
+            note: deposit.ledgers.every((l) => l.heldBy === "Gaia") ? "with Gaia · not in outstanding" : deposit.ledgers.every((l) => l.heldBy === "Party") ? "paid by Gaia · not in outstanding" : "not in outstanding",
+          }] : []),
         ]} />
         <Layout main={main} side={side} />
       </div>
@@ -397,6 +398,8 @@ function TallyLedger({ name, ledger, months, base, open, title = "Ledger (Tally)
   );
   if (!ledger) return <Card title={title} note={name} action={periods}><Empty>Tally can&apos;t be reached right now, and this ledger hasn&apos;t been read before. Try again once Tally is open on the server.</Empty></Card>;
   const rows = [...ledger.entries].reverse();
+  // several Tally ledgers of the party put together: which ledger each entry is in
+  const many = "ledgers" in ledger ? (ledger as DistLedger & { ledgers: string[]; missing: string[] }) : null;
   const at = (id: number) => `${base}&months=${months}&v=${id}`;
   const back = `${base}&months=${months}`;
   // the open voucher, and the ones before / after it in the ledger (newest first, as listed)
@@ -412,9 +415,13 @@ function TallyLedger({ name, ledger, months, base, open, title = "Ledger (Tally)
         { label: "Paid & credited", value: rs(ledger.totals.credit), note: count(ledger.entries.filter((e) => e.credit > 0).length) },
         { label: "Closing", value: owedText(ledger.closing), note: day(ledger.to) ?? undefined },
       ]} />
-      <Card title={title} note={ledger.partial ? `${name} · older entries are still being copied from Tally: shown from ${day(ledger.from)}` : name} action={periods}>
+      <Card title={title} action={periods} note={[
+        many ? `${many.ledgers.join(" · ")} — every entry in date order, whichever ledger it is in` : name,
+        many?.missing.length ? `Not readable right now: ${many.missing.join(", ")}` : null,
+        ledger.partial ? `older entries are still being copied from Tally: shown from ${day(ledger.from)}` : null,
+      ].filter(Boolean).join(" · ")}>
         {rows.length ? (
-          <Table head={["Date", "Entry", "Voucher no.", "Particulars", "Debit", "Credit", "Balance"]} right={[4, 5, 6]}>
+          <Table head={many ? ["Date", "Ledger", "Entry", "Voucher no.", "Particulars", "Debit", "Credit", "Balance"] : ["Date", "Entry", "Voucher no.", "Particulars", "Debit", "Credit", "Balance"]} right={many ? [5, 6, 7] : [4, 5, 6]}>
             {rows.map((e, i) => {
               const v = e.voucher;
               const kind = LEDGER_KIND[(v?.type ?? e.type).toLowerCase()] ?? v?.type ?? e.type;
@@ -423,6 +430,7 @@ function TallyLedger({ name, ledger, months, base, open, title = "Ledger (Tally)
               return (
                 <tr key={i} className={cn(v && v.id === open && "bg-muted/40")}>
                   <td className={`${td} whitespace-nowrap`}>{day(e.date)}</td>
+                  {many ? <td className={`${td} whitespace-nowrap text-foreground/70`}>{e.from}</td> : null}
                   <td className={td}>{v ? <Link href={href} scroll={false} className="underline-offset-4 hover:underline">{kind}</Link> : kind}</td>
                   <td className={`${td} whitespace-nowrap font-mono text-[12px]`}>{v ? <Link href={href} scroll={false} className="hover:underline">{v.number}</Link> : null}</td>
                   <td className={`${td} text-foreground/70`}>{e.particulars || ""}</td>
@@ -445,40 +453,6 @@ function TallyLedger({ name, ledger, months, base, open, title = "Ledger (Tally)
   );
 }
 
-/**
- * Every Tally ledger of the party side by side: the current one (linked in the Customer Master) and the earlier ones
- * (a new ledger each year, Fresh / Ghee apart), each with its span and what it owes now, and the total across them.
- */
-function AllLedgers({ current, closing, family }: { current: string; closing: number | null; family: FamilyLedger[] }) {
-  const total = (closing ?? 0) + family.reduce((s, l) => s + l.closing, 0);
-  const span = (l: { first: string | null; last: string | null }) => (l.first ? `${day(l.first)} – ${day(l.last)}` : "No entries");
-  return (
-    <Card title="All ledgers of this party in Tally" note="The same party under a new ledger each year, and Fresh / Ghee apart. Each is shown below on its own.">
-      <Table head={["Ledger", "Which", "Entries between", "Entries", "Owes now"]} right={[3, 4]}>
-        <tr>
-          <td className={`${td} font-medium text-foreground`}>{current}</td>
-          <td className={td}><Tag>Current · {ledgerTag(current)}</Tag></td>
-          <td className={`${td} text-foreground/70`}>Linked to this customer</td>
-          <td className={tdNum}></td>
-          <td className={tdNum}>{closing === null ? "—" : owedText(closing)}</td>
-        </tr>
-        {family.map((l) => (
-          <tr key={l.name}>
-            <td className={td}>{l.name}</td>
-            <td className={td}>Earlier · {l.tag}</td>
-            <td className={`${td} whitespace-nowrap text-foreground/70`}>{span(l)}</td>
-            <td className={tdNum}>{l.entries.toLocaleString("en-IN")}</td>
-            <td className={tdNum}>{owedText(l.closing)}</td>
-          </tr>
-        ))}
-        <tr className="border-t-2 border-border">
-          <td className={`${td} font-semibold text-foreground`} colSpan={4}>All ledgers together</td>
-          <td className={`${tdNum} font-semibold text-foreground`}>{owedText(total)}</td>
-        </tr>
-      </Table>
-    </Card>
-  );
-}
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
