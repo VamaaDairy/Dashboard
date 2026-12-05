@@ -7,7 +7,7 @@ import { isPlantOrder, tallyInvoicesFor } from "@/lib/distributor/tally-invoice"
 export const dynamic = "force-dynamic";
 
 /**
- * The bill of one of this login's orders. An order from the plant: its Tally bill (made in Route orders > Billing),
+ * The bill of one of this login's orders. An order from the plant: its Tally bill,
  * none until then. An order supplied by a distributor: that distributor's GST invoice (issued now if older).
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ orderId: string }> }) {

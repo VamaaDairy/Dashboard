@@ -273,7 +273,6 @@ const WORKING: NavSection[] = [
             children: [
               { href: "/route-orders/fixed", key: "routeorders.fixed", label: "Fixed orders", exact: true },
               { href: "/route-orders/fixed/demand", key: "routeorders.fixed", label: "Fixed demand" },
-              { href: "/route-orders/billing", key: "routeorders.billing", label: "Billing" },
               { href: "/route-orders/masters", key: "routeorders.masters", label: "Customers & products" },
             ],
           },
