@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
-import { cancelTrip, createTrip, previewTripRoad, routeRoadPlan, updateTrip, type TripInput } from "@/lib/dispatch";
+import { cancelTrip, confirmDispatch, createTrip, previewTripRoad, routeRoadPlan, updateTrip, type TripInput } from "@/lib/dispatch";
 import { approveFirmRequest, type ApproveInput, rejectFirmRequest } from "@/lib/distributor/requests";
 
 type R = { ok: true; id?: number } | { ok: false; error: string };
@@ -29,6 +29,19 @@ export async function updateTripAction(id: number, input: Omit<TripInput, "date"
   const r = await updateTrip(id, input, who);
   revalidatePath("/app-orders/dispatch", "layout");
   return r;
+}
+
+/** Logistics confirms trips (one, or all the day's that wait): each goes to its transporter's app. */
+export async function confirmDispatchAction(ids: number[]): Promise<R> {
+  const who = await editor();
+  if (!who) return NO;
+  const errors: string[] = [];
+  for (const id of ids) {
+    const r = await confirmDispatch(id, who);
+    if (!r.ok) errors.push(ids.length > 1 ? `Trip ${id}: ${r.error}` : r.error);
+  }
+  revalidatePath("/app-orders/dispatch", "layout");
+  return errors.length ? { ok: false, error: errors.join("\n") } : { ok: true };
 }
 
 export async function cancelTripAction(id: number): Promise<R> {

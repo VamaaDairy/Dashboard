@@ -153,6 +153,9 @@ export interface Trip {
   /** the transporter accepted the load at the plant (the handover); null until then */
   loadedAt: string | null;
   loadedBy: string | null;
+  /** Logistics confirmed the trip (the dispatch); until then the transporter does not see it. Null: waiting */
+  dispatchedAt: string | null;
+  dispatchedBy: string | null;
   stops: TripStop[];
   qty: number;
   total: number;
@@ -164,7 +167,7 @@ const PHOTO = `(select ${photoUrlOf("pi")} from fp_product_image pi where pi.pro
 const TRIP_SELECT = `
   select t.id, t.trip_date::text as date, t.route_id as "routeId", t.route_name as route, t.status, t.vehicle_no as "vehicleNo",
          t.notes, t.created_by as "createdBy", t.created_at as "createdAt", t.started_at as "startedAt", t.ended_at as "endedAt",
-         t.loaded_at as "loadedAt", t.loaded_by as "loadedBy",
+         t.loaded_at as "loadedAt", t.loaded_by as "loadedBy", t.dispatched_at as "dispatchedAt", t.dispatched_by as "dispatchedBy",
          case when r.id is null then null else json_build_object('id', r.id, 'name', r.name, 'phone', r.phone, 'lat', r.lat, 'lng', r.lng, 'locationAt', r.location_at) end as transporter,
          coalesce((
            select json_agg(json_build_object(
@@ -268,7 +271,9 @@ export interface TripInput {
 }
 
 /** Plans a trip: the orders as stops, in the order given. */
-export async function createTrip(input: TripInput, who: string): Promise<Result<{ id: number }>> {
+export async function createTrip(input: TripInput, who: string, opts: { confirmed?: boolean } = {}): Promise<Result<{ id: number }>> {
+  // a trip Logistics plans by hand is confirmed as it is made; one made when MIS sends the day waits for Logistics
+  const confirmed = opts.confirmed ?? true;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { ok: false, error: "Pick the day." };
   const uids = [...new Set(input.orderUids)];
   const ordered = await byRoadFromPlant(uids);
@@ -278,10 +283,10 @@ export async function createTrip(input: TripInput, who: string): Promise<Result<
     const tr = await transporterOk(c, input.transporterId);
     if (typeof tr === "string") return { ok: false as const, error: tr };
     const { rows } = await c.query<{ id: number }>(
-      `insert into dist_trip (trip_date, route_id, route_name, transporter_id, vehicle_no, notes, created_by)
-       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+      `insert into dist_trip (trip_date, route_id, route_name, transporter_id, vehicle_no, notes, created_by, dispatched_at, dispatched_by)
+       values ($1, $2, $3, $4, $5, $6, $7, case when $8::boolean then now() end, case when $8::boolean then $7 end) returning id`,
       [input.date, input.routeId, input.routeName.trim().slice(0, 80) || "Trip", input.transporterId,
-        (input.vehicleNo?.trim().toUpperCase() || tr.vehicle || null), input.notes?.trim().slice(0, 300) || null, who],
+        (input.vehicleNo?.trim().toUpperCase() || tr.vehicle || null), input.notes?.trim().slice(0, 300) || null, who, confirmed],
     );
     const id = rows[0].id;
     // the stops in the shortest way round from the plant by road (byRoadFromPlant); the office can still reorder them
@@ -289,7 +294,7 @@ export async function createTrip(input: TripInput, who: string): Promise<Result<
     for (const uid of ordered) await c.query(`insert into dist_trip_stop (trip_id, order_uid, seq) values ($1, $2, $3)`, [id, uid, ++seq]);
     return { ok: true as const, id };
   }).then(async (r) => {
-    if (r.ok && input.transporterId) await tellTransporter(input.transporterId, r.id);
+    if (r.ok && input.transporterId && confirmed) await tellTransporter(input.transporterId, r.id);
     return r;
   });
 }
@@ -307,11 +312,16 @@ async function tellTransporter(riderId: number, tripId: number) {
 }
 
 /** Changes a planned trip: transporter, vehicle, notes, and its stops (their order; orders added or taken off). */
-export async function updateTrip(id: number, input: Omit<TripInput, "date" | "routeId" | "routeName"> & { routeName?: string }, who: string): Promise<Result> {
+export async function updateTrip(
+  id: number, input: Omit<TripInput, "date" | "routeId" | "routeName"> & { routeName?: string }, who: string,
+  opts: { reconfirm?: boolean } = {},
+): Promise<Result> {
   const uids = [...new Set(input.orderUids)];
   let newTransporter: number | null = null;
+  let confirmed = false;
   const r = await tx(async (c) => {
-    const t = (await c.query<{ status: string; transporter_id: number | null }>(`select status, transporter_id from dist_trip where id = $1 for update`, [id])).rows[0];
+    const t = (await c.query<{ status: string; transporter_id: number | null; dispatched_at: string | null }>(
+      `select status, transporter_id, dispatched_at from dist_trip where id = $1 for update`, [id])).rows[0];
     if (!t) return { ok: false as const, error: "That trip no longer exists." };
     if (t.status !== "planned") return { ok: false as const, error: "Only a trip that has not started can be changed." };
     const bad = await checkOrders(c, uids, id);
@@ -326,7 +336,10 @@ export async function updateTrip(id: number, input: Omit<TripInput, "date" | "ro
     const had = (await c.query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1`, [id])).rows.map((x) => x.uid);
     if (had.length !== uids.length || had.some((u) => !uids.includes(u))) {
       await c.query(`update dist_trip set loaded_at = null, loaded_by = null, loaded = null where id = $1`, [id]);
+      // orders added when MIS sends more: Logistics confirms the trip again
+      if (opts.reconfirm) await c.query(`update dist_trip set dispatched_at = null, dispatched_by = null where id = $1`, [id]);
     }
+    confirmed = (await c.query<{ d: string | null }>(`select dispatched_at as d from dist_trip where id = $1`, [id])).rows[0]?.d != null;
     await c.query(`delete from dist_trip_stop where trip_id = $1 and not (order_uid = any($2::uuid[]))`, [id, uids]);
     let seq = 0;
     for (const uid of uids) {
@@ -340,8 +353,33 @@ export async function updateTrip(id: number, input: Omit<TripInput, "date" | "ro
     void who;
     return { ok: true as const };
   });
-  if (r.ok && newTransporter) await tellTransporter(newTransporter, id);
+  if (r.ok && newTransporter && confirmed) await tellTransporter(newTransporter, id);
   return r;
+}
+
+/**
+ * Logistics confirms the dispatch: the trip (its transporter, vehicle, stops and load) is right, and goes to the
+ * transporter's Gaia Delivery app, who is told by push. Only a planned trip with a transporter and stops.
+ */
+export async function confirmDispatch(id: number, who: string): Promise<Result> {
+  const r = await tx(async (c) => {
+    const t = (await c.query<{ status: string; transporter_id: number | null; dispatched_at: string | null; route_name: string }>(
+      `select status, transporter_id, dispatched_at, route_name from dist_trip where id = $1 for update`, [id])).rows[0];
+    if (!t) return { ok: false as const, error: "That trip no longer exists." };
+    if (t.status !== "planned") return { ok: false as const, error: "Only a trip that has not started can be dispatched." };
+    if (t.dispatched_at) return { ok: true as const, rider: null };
+    if (!t.transporter_id) return { ok: false as const, error: "Pick a transporter for this trip first." };
+    if (!(await c.query(`select 1 from dist_trip_stop where trip_id = $1`, [id])).rows.length) return { ok: false as const, error: "This trip has no stops." };
+    await c.query(`update dist_trip set dispatched_at = now(), dispatched_by = $2, updated_at = now() where id = $1`, [id, who]);
+    await c.query(
+      `insert into master_audit (actor, slug, record_id, action, summary, before, after) values ($1, 'tripDispatch', $2, 'update', $3, null, null)`,
+      [who, String(id), `Dispatch confirmed: ${t.route_name}`],
+    );
+    return { ok: true as const, rider: t.transporter_id };
+  });
+  if (!r.ok) return r;
+  if (r.rider) await tellTransporter(r.rider, id);
+  return { ok: true };
 }
 
 /** Calls a trip off: its orders come off it (and can go on another). A trip on the road keeps what was delivered. */
@@ -376,18 +414,22 @@ const okPos = (p: Pos) => p.lat !== null && p.lng !== null && Math.abs(p.lat) <=
 export async function transporterTrips(riderId: number): Promise<Trip[]> {
   return (await query<Omit<Trip, "qty" | "total">>(
     `${TRIP_SELECT}
-      where t.transporter_id = $1 and t.status <> 'cancelled'
+      where t.transporter_id = $1 and t.status <> 'cancelled' and t.dispatched_at is not null
         and (t.status in ('planned', 'on_the_way') or t.trip_date >= (now() at time zone 'Asia/Kolkata')::date - 7)
       order by (t.status = 'on_the_way') desc, (t.status = 'planned') desc, t.trip_date, t.id`,
     [riderId],
   )).map(finish);
 }
 
+const NOT_DISPATCHED = "Logistics has not confirmed this trip yet.";
+
 export async function startTrip(riderId: number, tripId: number, pos: Pos): Promise<Result> {
   const r = await tx(async (c) => {
-    const t = (await c.query<{ status: string; transporter_id: number | null; loaded_at: string | null }>(`select status, transporter_id, loaded_at from dist_trip where id = $1 for update`, [tripId])).rows[0];
+    const t = (await c.query<{ status: string; transporter_id: number | null; loaded_at: string | null; dispatched_at: string | null }>(
+      `select status, transporter_id, loaded_at, dispatched_at from dist_trip where id = $1 for update`, [tripId])).rows[0];
     if (!t || t.transporter_id !== riderId) return { ok: false as const, error: "This trip is not yours." };
     if (t.status !== "planned") return { ok: false as const, error: t.status === "on_the_way" ? "The trip has already started." : `The trip is ${t.status}.` };
+    if (!t.dispatched_at) return { ok: false as const, error: NOT_DISPATCHED };
     if (!t.loaded_at) return { ok: false as const, error: "Accept the load first: check that everything shown is on the vehicle." };
     // another trip still on the road must end first
     if ((await c.query(`select 1 from dist_trip where transporter_id = $1 and status = 'on_the_way'`, [riderId])).rows.length) {
@@ -420,10 +462,11 @@ export async function startTrip(riderId: number, tripId: number, pos: Pos): Prom
  */
 export async function acceptLoad(riderId: number, tripId: number, load: unknown): Promise<Result> {
   return tx(async (c) => {
-    const t = (await c.query<{ status: string; transporter_id: number | null; loaded_at: string | null }>(
-      `select status, transporter_id, loaded_at from dist_trip where id = $1 for update`, [tripId])).rows[0];
+    const t = (await c.query<{ status: string; transporter_id: number | null; loaded_at: string | null; dispatched_at: string | null }>(
+      `select status, transporter_id, loaded_at, dispatched_at from dist_trip where id = $1 for update`, [tripId])).rows[0];
     if (!t || t.transporter_id !== riderId) return { ok: false as const, error: "This trip is not yours." };
     if (t.status !== "planned") return { ok: false as const, error: "The load can only be accepted before the trip starts." };
+    if (!t.dispatched_at) return { ok: false as const, error: NOT_DISPATCHED };
     if (t.loaded_at) return { ok: true as const };
     const name = (await c.query<{ name: string }>(`select name from shop_rider where id = $1`, [riderId])).rows[0]?.name ?? "Transporter";
     const snapshot = JSON.stringify(Array.isArray(load) ? load.slice(0, 300) : []);
@@ -717,7 +760,8 @@ export interface AutoTrip { route: string; tripId: number; stops: number; joined
  * After MIS sends a day to Logistics: the sent orders not on a trip yet go route by route to each route's Gaia Delivery
  * app login (route_order_route.rider_id). A route whose trip for that day has not started gets the new orders added at
  * its end; otherwise it gets a new trip, its stops in the shortest way round from the plant by road. A route with no
- * login is left for Dispatch to plan by hand. The login hears of a new trip by push (createTrip / updateTrip).
+ * login is left for Dispatch to plan by hand. These trips wait for Logistics to confirm the dispatch (confirmDispatch);
+ * only then does the login see the trip and hear of it by push.
  */
 export async function autoTrips(date: string, uids: string[], who: string): Promise<{ trips: AutoTrip[]; manual: string[]; errors: string[] }> {
   const out = { trips: [] as AutoTrip[], manual: [] as string[], errors: [] as string[] };
@@ -748,11 +792,11 @@ export async function autoTrips(date: string, uids: string[], who: string): Prom
     if (open) {
       const have = (await query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1 order by seq`, [open.id])).map((x) => x.uid);
       const add = await byRoadFromPlant(g.uids);
-      const r = await updateTrip(open.id, { orderUids: [...have, ...add], transporterId: g.rider, vehicleNo: open.vehicle_no, notes: open.notes }, who);
+      const r = await updateTrip(open.id, { orderUids: [...have, ...add], transporterId: g.rider, vehicleNo: open.vehicle_no, notes: open.notes }, who, { reconfirm: true });
       if (r.ok) out.trips.push({ route: g.route, tripId: open.id, stops: have.length + add.length, joined: true });
       else out.errors.push(`${g.route}: ${r.error}`);
     } else {
-      const r = await createTrip({ date, routeId: g.routeId, routeName: g.route, orderUids: g.uids, transporterId: g.rider, vehicleNo: null, notes: "Made when MIS sent the day" }, who);
+      const r = await createTrip({ date, routeId: g.routeId, routeName: g.route, orderUids: g.uids, transporterId: g.rider, vehicleNo: null, notes: "Made when MIS sent the day" }, who, { confirmed: false });
       if (r.ok) out.trips.push({ route: g.route, tripId: r.id, stops: g.uids.length, joined: false });
       else out.errors.push(`${g.route}: ${r.error}`);
     }

@@ -59,7 +59,7 @@ export function HandoverBar({ date, day, mode, canSend, byOrderDate }: {
             if (!r.ok) window.alert(r.error);
             else {
               const lines = [`Sent ${s(r.orders, "order")} to Logistics.`];
-              if (r.trips.length) lines.push("", "Trips sent to the Delivery app:", ...r.trips.map((t) => `• ${t.route}: ${s(t.stops, "stop")}${t.joined ? " (added to its trip)" : ""}`));
+              if (r.trips.length) lines.push("", "Trips made, waiting for Logistics to confirm the dispatch:", ...r.trips.map((t) => `• ${t.route}: ${s(t.stops, "stop")}${t.joined ? " (added to its trip)" : ""}`));
               if (r.manual.length) lines.push("", `No Delivery app login, plan in Dispatch: ${r.manual.join(", ")}`);
               if (r.tripErrors.length) lines.push("", `Trips not made: ${r.tripErrors.join("; ")}`);
               window.alert(lines.join("\n"));
