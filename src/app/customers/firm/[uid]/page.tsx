@@ -33,7 +33,7 @@ type Tab = (typeof TABS)[number];
  * header and key numbers, then activity in tabs (overview, orders and money, network, accounts and records,
  * history) beside a column with their contact, business and sales details.
  */
-export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string; v?: string; bw?: string; from?: string; to?: string; q?: string; b?: string }> }) {
+export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string; v?: string; bw?: string; from?: string; to?: string; q?: string; b?: string; full?: string }> }) {
   const { uid } = await params;
   const sp = await searchParams;
   const f = await firmProfile(uid);
@@ -123,7 +123,7 @@ export default async function FirmProfilePage({ params, searchParams }: { params
           filter={BILL_FILTERS.some((x) => x.key === sp.bw) ? (sp.bw as BillFilter) : "all"}
           from={sp.from === "all" || /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from! : null}
           to={/^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? sp.to! : null}
-          find={sp.q ?? ""} open={sp.b ?? null} />
+          find={sp.q ?? ""} open={sp.b ?? null} full={sp.full === "1"} title={`${f.name} · Bill-wise payments`} />
       ) : null}
 
       {tab === "sales" ? (
