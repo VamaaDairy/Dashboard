@@ -25,7 +25,8 @@ export interface VoucherDetails {
   dispatchDoc?: string; dispatchedThrough?: string; destination?: string; vehicle?: string;
   orderRef?: string; terms?: string; dueDate?: string;
 }
-export interface VoucherBill { name: string; type: string; amount: number }
+/** A bill allocation: [amount] without its side, [side] 1 credit / -1 debit (the sign Tally gives it). */
+export interface VoucherBill { name: string; type: string; amount: number; side?: 1 | -1 }
 /** A ledger line as Tally keeps it: negative is a debit. */
 export interface VoucherEntry { ledger: string; amount: number; bills: VoucherBill[] }
 export interface RawVoucher {
@@ -131,7 +132,10 @@ export function parseVoucher(chunk: string): RawVoucher {
   const entries = list(outer, "ALLLEDGERENTRIES").map((l) => ({
     ledger: tag(l, "LEDGERNAME"),
     amount: r2(num(tag(l.replace(/<BILLALLOCATIONS\.LIST>[\s\S]*?<\/BILLALLOCATIONS\.LIST>/g, ""), "AMOUNT"))),
-    bills: list(l, "BILLALLOCATIONS").map((b) => ({ name: tag(b, "NAME"), type: tag(b, "BILLTYPE"), amount: r2(Math.abs(num(tag(b, "AMOUNT")))) })).filter((b) => b.name),
+    bills: list(l, "BILLALLOCATIONS").map((b) => {
+      const amount = num(tag(b, "AMOUNT"));
+      return { name: tag(b, "NAME"), type: tag(b, "BILLTYPE"), amount: r2(Math.abs(amount)), side: (amount < 0 ? -1 : 1) as 1 | -1 };
+    }).filter((b) => b.name),
   })).filter((e) => e.ledger);
   const items = list(chunk, "ALLINVENTORYENTRIES").map((i) => {
     const head = i.replace(/<(BATCHALLOCATIONS|ACCOUNTINGALLOCATIONS)\.LIST>[\s\S]*?<\/\1\.LIST>/g, "");

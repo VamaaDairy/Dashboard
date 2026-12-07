@@ -120,7 +120,7 @@ export async function saveVouchers(c: PoolClient, vs: RawVoucher[]): Promise<voi
     await c.query(`delete from tally_voucher_bill where voucher_id = any($1::bigint[])`, [ids]);
     const entries = fresh.flatMap((v) => v.entries.map((e, line) => ({ voucher_id: v.id, line, ledger: e.ledger, amount: e.amount })));
     const items = fresh.flatMap((v) => v.items.map((it, line) => ({ voucher_id: v.id, line, item: it.name, qty: it.qty || null, rate: it.rate || null, discount: it.discount, amount: it.amount, batch: it.batch, hsn: it.hsn ?? null, godown: it.godown ?? null })));
-    const bills = fresh.flatMap((v) => v.entries.flatMap((e) => e.bills.map((b) => ({ ledger: e.ledger, ...b }))).map((b, line) => ({ voucher_id: v.id, line, ledger: b.ledger, name: b.name, type: b.type || null, amount: b.amount })));
+    const bills = fresh.flatMap((v) => v.entries.flatMap((e) => e.bills.map((b) => ({ ledger: e.ledger, ...b }))).map((b, line) => ({ voucher_id: v.id, line, ledger: b.ledger, name: b.name, type: b.type || null, amount: b.amount, side: b.side ?? null })));
     if (entries.length) await c.query(
       `insert into tally_voucher_entry (voucher_id, line, ledger, amount)
        select voucher_id, line, ledger, amount from jsonb_to_recordset($1::jsonb) as x(voucher_id bigint, line int, ledger text, amount numeric)`,
@@ -133,8 +133,8 @@ export async function saveVouchers(c: PoolClient, vs: RawVoucher[]): Promise<voi
       [JSON.stringify(items)],
     );
     if (bills.length) await c.query(
-      `insert into tally_voucher_bill (voucher_id, line, ledger, name, type, amount)
-       select voucher_id, line, ledger, name, type, amount from jsonb_to_recordset($1::jsonb) as x(voucher_id bigint, line int, ledger text, name text, type text, amount numeric)`,
+      `insert into tally_voucher_bill (voucher_id, line, ledger, name, type, amount, side)
+       select voucher_id, line, ledger, name, type, amount, side from jsonb_to_recordset($1::jsonb) as x(voucher_id bigint, line int, ledger text, name text, type text, amount numeric, side smallint)`,
       [JSON.stringify(bills)],
     );
   }
