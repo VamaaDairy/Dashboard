@@ -112,6 +112,43 @@ export async function teamDay(date: string): Promise<TeamDayRow[]> {
   }));
 }
 
+/** What the team map draws for one person: the route their phone recorded ([lng, lat], thinned) and their outlet visits. */
+export interface TeamTrack {
+  path: Array<[number, number]>;
+  km: number;
+  visits: Array<{ name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>;
+}
+
+/** Everyone's route and visits on `date`, by staff uid, for the team map. */
+export async function teamTracks(date: string): Promise<Record<string, TeamTrack>> {
+  const [pts, vis] = await Promise.all([
+    query<{ uid: string; lat: number; lng: number }>(
+      `select staff_uid as uid, lat, lng from sf_location
+        where (recorded_at at time zone 'Asia/Kolkata')::date = $1 and (accuracy is null or accuracy <= 100) order by staff_uid, recorded_at`,
+      [date],
+    ),
+    query<{ uid: string; name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>(
+      `select v.staff_uid as uid, f.name, coalesce(nullif(f.latitude, 0), v.in_lat)::float as lat, coalesce(nullif(f.longitude, 0), v.in_lng)::float as lng,
+              v.check_in_at as at, v.verified, v.outcome
+         from sf_visit v join fp_firm f on f.uid = v.firm_uid where v.work_date = $1 order by v.check_in_at`,
+      [date],
+    ),
+  ]);
+  const out: Record<string, TeamTrack> = {};
+  const of = (uid: string) => (out[uid] ??= { path: [], km: 0, visits: [] });
+  const all = new Map<string, TrailPoint[]>();
+  for (const p of pts) all.set(p.uid, [...(all.get(p.uid) ?? []), { lat: p.lat, lng: p.lng, at: "", speed: null, battery: null }]);
+  for (const [uid, list] of all) {
+    // at most ~800 points a person on the team map; the km from all of them
+    const step = Math.max(1, Math.ceil(list.length / 800));
+    const t = of(uid);
+    t.km = km(list);
+    t.path = list.filter((_, i) => i % step === 0 || i === list.length - 1).map((p) => [p.lng, p.lat]);
+  }
+  for (const v of vis) of(v.uid).visits.push({ name: v.name, lat: v.lat, lng: v.lng, at: new Date(v.at).toISOString(), verified: v.verified, outcome: v.outcome });
+  return out;
+}
+
 /**
  * One sales officer's day for their profile and the app's parties map: where they punched in and out, the route their
  * phone recorded, and each customer assigned to them (fp_firm.sales_contact_uid) with that day's visit and orders -
