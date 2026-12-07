@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { one, query } from "@/lib/db";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
-import { CHANNELS } from "@/lib/route-orders/data";
+import { CHANNELS, cancelBill, issueBills, validDate } from "@/lib/route-orders/data";
 import { readTallyNames } from "@/lib/tally/names";
 
 async function editor(key: string) {
@@ -17,6 +17,29 @@ async function editor(key: string) {
 const DENIED = "You do not have permission to change this.";
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim() || null;
 const back = (path: string, params: Record<string, string>): never => redirect(`${path}?${new URLSearchParams(params)}`);
+
+export async function issueBillsAction(form: FormData) {
+  const date = validDate(text(form, "date") ?? undefined);
+  const params = { date };
+  const me = await editor("routeorders.billing");
+  if (!me) return back("/route-orders/billing", { ...params, error: DENIED });
+  const startNo = Number(text(form, "startNo"));
+  if (!Number.isInteger(startNo) || startNo < 1) return back("/route-orders/billing", { ...params, error: "Give the first bill number." });
+  const billDate = text(form, "billDate");
+  if (!billDate || validDate(billDate) !== billDate) return back("/route-orders/billing", { ...params, error: "Give the invoice date." });
+  const r = await issueBills(date, startNo, me.name || me.email, billDate);
+  revalidatePath("/route-orders", "layout");
+  return back("/route-orders/billing", r.ok ? { ...params, msg: `Made ${r.count} invoices: ${r.first} to ${r.last}. Download the Tally file below and import it once.` } : { ...params, error: r.error });
+}
+
+export async function cancelBillAction(form: FormData) {
+  const date = validDate(text(form, "date") ?? undefined);
+  const me = await editor("routeorders.billing");
+  if (!me) return back("/route-orders/billing", { date, error: DENIED });
+  const r = await cancelBill(Number(text(form, "id")), me.name || me.email);
+  revalidatePath("/route-orders", "layout");
+  return back("/route-orders/billing", "error" in r ? { date, error: r.error } : { date, msg: `Cancelled ${r.cancelled.join(", ")} and freed the orders. If already imported, cancel in Tally too.` });
+}
 
 const MASTERS = "/route-orders/masters";
 
