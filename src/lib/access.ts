@@ -55,6 +55,7 @@ export const RESOURCES: Resource[] = [
   { key: "apporders", label: "App orders (D2C, retailers, distributors)", group: "Everyday", path: "/app-orders" },
   { key: "routeorders", label: "Route sheet & demand sheet", group: "Route orders", path: "/route-orders" },
   { key: "routeorders.fixed", label: "Fixed orders & demand (what MIS sent to Logistics, read-only)", group: "Route orders", path: "/route-orders/fixed" },
+  { key: "routeorders.billing", label: "Sales invoices & Tally file (from fixed orders)", group: "Route orders", path: "/route-orders/billing" },
   { key: "routeorders.masters", label: "Customers & products", group: "Route orders", path: "/route-orders/masters" },
   { key: "pricelist", label: "Price list (customer prices)", group: "Everyday", path: "/price-list" },
   // each app list is its own permission: access to one does not open the others

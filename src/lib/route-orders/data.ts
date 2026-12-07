@@ -136,23 +136,55 @@ export function filterLines(lines: DayLine[], f: { buyer?: string; route?: strin
 export interface BillingDay {
   ready: DraftBill[];
   blocked: DraftBill[];
-  pendingOrders: number;
+  /** the plant's orders for the day MIS hasn't sent to Logistics yet: billed once they are fixed */
+  notFixedOrders: number;
   otherSupplierOrders: number;
 }
 
-/** What the day's orders come to: bills ready to make, bills held up by the masters, and the orders left out. */
-/** A day's bills: the orders placed that day (by order date, not delivery date); each bill is dated that day. */
+/**
+ * A day's sales invoices: the fixed orders (sent by MIS to Logistics) going out that delivery day, one bill per
+ * customer. A bill whose party or sales ledger Tally doesn't have is held back, so one import of the file makes every
+ * bill in it.
+ */
 export async function billingDay(date: string): Promise<BillingDay> {
-  const lines = await dayLines(date, "order");
+  const lines = await dayLines(date, "delivery");
   const uniq = (ls: DayLine[]) => new Set(ls.map((l) => l.orderUid)).size;
   const open = lines.filter((l) => !l.voucherNo);
-  const drafts = buildDrafts(open.filter((l) => l.ours && l.status.toLowerCase() === "confirmed"));
+  const drafts = buildDrafts(open.filter((l) => l.ours && l.sent));
+  await checkInTally(drafts);
   return {
     ready: drafts.filter((d) => !d.issues.length),
     blocked: drafts.filter((d) => d.issues.length),
-    pendingOrders: uniq(open.filter((l) => l.ours && l.status.toLowerCase() === "pending")),
+    notFixedOrders: uniq(open.filter((l) => l.ours && !l.sent)),
     otherSupplierOrders: uniq(lines.filter((l) => !l.ours)),
   };
+}
+
+/** Holds back a bill whose party or sales ledger isn't in Tally (our copy of it); flags a stock item Tally hasn't sold yet. */
+async function checkInTally(drafts: DraftBill[]) {
+  // Tally matches a name whatever its case and extra spaces ("Gaia Dahi  Bucket 15 Kg")
+  const norm = (n: string) => n.replace(/\s+/g, " ").trim().toLowerCase();
+  const NORM = (col: string) => `lower(trim(regexp_replace(${col}, '\\s+', ' ', 'g')))`;
+  const ledgers = [...new Set(drafts.flatMap((d) => [d.ledger, ...d.lines.map((l) => l.ledger)]).filter(Boolean).map(norm))];
+  const items = [...new Set(drafts.flatMap((d) => d.lines.map((l) => norm(l.item))))];
+  if (!ledgers.length) return;
+  const [known, sold, any] = await Promise.all([
+    query<{ name: string }>(`select distinct ${NORM("name")} as name from tally_ledger where ${NORM("name")} = any($1::text[])`, [ledgers]),
+    query<{ name: string }>(`select distinct ${NORM("item")} as name from tally_voucher_item where ${NORM("item")} = any($1::text[])`, [items]),
+    one<{ n: number }>(`select count(*)::int as n from tally_ledger`),
+  ]);
+  if (!any?.n) return; // no copy of Tally to check against
+  const hasLedger = new Set(known.map((k) => k.name));
+  const hasItem = new Set(sold.map((k) => k.name));
+  for (const d of drafts) {
+    if (d.ledger && !hasLedger.has(norm(d.ledger))) d.issues.push(`Tally has no ledger "${d.ledger}": create it in Tally or fix the Tally name`);
+    for (const l of d.lines) {
+      if (l.ledger && !hasLedger.has(norm(l.ledger))) d.issues.push(`Tally has no sales ledger "${l.ledger}"`);
+      if (!hasItem.has(norm(l.item))) d.warnings.push(`Tally hasn't sold "${l.item}" before: check the stock item exists`);
+    }
+    d.issues = [...new Set(d.issues)];
+    d.warnings = [...new Set(d.warnings)];
+  }
 }
 
 export interface IssuedBill {
@@ -205,12 +237,11 @@ export async function numbersInTally(numbers: string[]): Promise<string[]> {
 export type IssueResult = { ok: true; count: number; first: string; last: string } | { ok: false; error: string };
 
 /**
- * Makes the ready bills for [date], numbered from [startNo], and marks their orders invoiced. Every line is on Primary
+ * Makes the ready bills for delivery day [date], dated [voucherDate] (the day they are loaded and billed), numbered from [startNo], and marks their orders invoiced. Every line is on Primary
  * Batch for now - no batch numbers and no stock taken from the stock app (allocateBatches in calc.ts, for later).
  */
-export async function issueBills(date: string, startNo: number, who: string): Promise<IssueResult> {
-  // a bill is dated the day its orders were placed
-  const voucherDate = date;
+export async function issueBills(date: string, startNo: number, who: string, voucherDate: string): Promise<IssueResult> {
+  if (voucherDate > date) return { ok: false, error: "The invoice date can't be after the delivery date." };
   const fy = fyOf(voucherDate);
   return tx(async (c): Promise<IssueResult> => {
     await c.query(`select pg_advisory_xact_lock(hashtext('route_order_bill'))`);
