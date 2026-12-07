@@ -227,6 +227,9 @@ export const transporters = () =>
 
 // ------------------------------------------------------------------------------------------------ office actions
 
+/** The truck's steps also go to the party's own sales officer (Gaia Salesforce app), not only to one who booked the order. */
+const TRUCK_STEP = { partyOfficer: true };
+
 async function event(c: PoolClient, uid: string, action: string, actor: string, kind: "office" | "transporter", note: string | null = null) {
   await c.query(`insert into dist_order_event (order_uid, action, actor, actor_kind, note) values ($1, $2, $3, $4, $5)`, [uid, action, actor, kind, note]);
 }
@@ -452,7 +455,7 @@ export async function startTrip(riderId: number, tripId: number, pos: Pos): Prom
     return before === 0
       ? { title: `Order ${o.orderId} is out for delivery`, body: "The truck has left Gaia Plant, Tum Gaon and yours is the next stop. Track it in the app." }
       : { title: `Order ${o.orderId} dispatched`, body: `The truck has left Gaia Plant, Tum Gaon: ${before} ${before === 1 ? "stop" : "stops"} before yours. Track it in the app.` };
-  });
+   }, TRUCK_STEP);
   return { ok: true };
 }
 
@@ -526,8 +529,8 @@ export async function finishStop(
   if (!r.ok) return r;
   await tellOrders([r.uid], (o) => input.delivered
     ? { title: `Order ${o.orderId} delivered`, body: `${r.received ? `${r.received}. ` : ""}Thank you!` }
-    : { title: `Order ${o.orderId} not delivered`, body: r.note ?? "The transporter could not deliver it. Gaia will contact you." });
-  if (r.next) await tellOrders([r.next], (o) => ({ title: `Order ${o.orderId} is out for delivery`, body: "Yours is the truck's next stop. Track it in the app." }));
+    : { title: `Order ${o.orderId} not delivered`, body: r.note ?? "The transporter could not deliver it. Gaia will contact you." }, TRUCK_STEP);
+  if (r.next) await tellOrders([r.next], (o) => ({ title: `Order ${o.orderId} is out for delivery`, body: "Yours is the truck's next stop. Track it in the app." }), TRUCK_STEP);
   return { ok: true };
 }
 
@@ -552,7 +555,7 @@ export async function endTrip(riderId: number, tripId: number, pos: Pos): Promis
     return { ok: true as const, missed: left.map((s) => s.order_uid) };
   });
   if (!r.ok) return r;
-  await tellOrders(r.missed, (o) => ({ title: `Order ${o.orderId} not delivered`, body: "The truck could not reach you on this trip. Gaia will contact you." }));
+  await tellOrders(r.missed, (o) => ({ title: `Order ${o.orderId} not delivered`, body: "The truck could not reach you on this trip. Gaia will contact you." }), TRUCK_STEP);
   return { ok: true };
 }
 
