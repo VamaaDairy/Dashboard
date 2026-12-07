@@ -22,8 +22,9 @@ const metres = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m}
 const lostSince = (iso: string | null) => !iso || Date.now() - new Date(iso).getTime() > 5 * 60_000;
 
 /**
- * One trip on the whole screen: the map (planned road, the road driven, stretches off the plan, stops by outcome, the
- * truck, and a replay of the drive) beside its stops, its timeline and how it went against the plan.
+ * One trip on the whole screen: the map (planned road, the road driven, stretches off the plan, stops as pins by
+ * outcome, the truck, and a replay of the drive), with its stops, timeline and how it went against the plan in a
+ * panel over the map's right side.
  */
 export default async function TripPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
@@ -90,7 +91,7 @@ function StopsList({ t, lateAfter }: { t: Trip; lateAfter: Map<number, number> }
           )}>{s.seq}</span>
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex items-baseline gap-2">
-              <span className="min-w-0 truncate font-medium">{s.buyer}</span>
+              <span className="min-w-0 font-medium">{s.buyer}</span>
               <span className="num ml-auto shrink-0 text-sm">{inr(s.total)}</span>
             </div>
             <div className="text-[12px] text-muted-foreground">{s.address ?? ""}{s.phone ? ` · ${s.phone}` : ""}</div>
