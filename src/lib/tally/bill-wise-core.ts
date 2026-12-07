@@ -313,14 +313,15 @@ export function billWise(
     rows.set(k, row);
   }
   // the bill a ref is for: that number on the same ledger (of several, one a year: the latest dated on or before the
-  // entry, else the first); else on another of the party's ledgers, when only one bill has the number
+  // entry, else the first); else on another of the party's ledgers, when only one bill has the number and it is
+  // dated on or before the entry (a 2023 receipt is never for a 2026 bill that reuses the number)
   const byNo = new Map<string, BillRow[]>();
   for (const r of rows.values()) byNo.set(r.no, [...(byNo.get(r.no) ?? []), r]);
   const billFor = (ledger: string, no: string, date: string): BillRow | null => {
     const all = byNo.get(no) ?? [];
     const mine = all.filter((r) => r.ledger === ledger).sort((x, y) => x.date.localeCompare(y.date));
     if (mine.length) return mine.filter((r) => r.date <= date).at(-1) ?? mine[0];
-    return all.length === 1 ? all[0] : null;
+    return all.length === 1 && all[0].date <= date ? all[0] : null;
   };
 
   // TDS cut inside a receipt goes with its bills, by what each bill got
