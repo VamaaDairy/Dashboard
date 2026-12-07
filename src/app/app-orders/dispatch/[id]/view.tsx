@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Pause, Play, RotateCcw } from "lucide-react";
+import { List, Pause, Play, RotateCcw, X } from "lucide-react";
 import { DispatchMap, type MapLine, type MapPin } from "@/components/shop/DispatchMap";
 import { AMBER, GREEN, GREY, NAVY } from "@/components/shop/route-colors";
 import { PLAN_SOLID } from "@/components/shop/RouteMap";
@@ -49,6 +49,8 @@ export function TripView(p: {
   const [focus, setFocus] = useState<{ key: string; points: LngLat[] } | null>(null);
   const [replay, setReplay] = useState<{ t: number; playing: boolean } | null>(null);
   const [speed, setSpeed] = useState(60);
+  // the stops / timeline / deviation panel, over the map's right side
+  const [panel, setPanel] = useState(true);
   const t0 = pings.length ? pings[0][2] : null;
   const t1 = pings.length ? pings[pings.length - 1][2] : null;
 
@@ -106,8 +108,8 @@ export function TripView(p: {
       // in a replay a stop shows its outcome only from the moment it was marked
       const shown = T !== null && (!s.deliveredAt || ms(s.deliveredAt) > T) ? "pending" : s.status;
       out.push({
-        id: `s${s.id}`, lat: s.lat, lng: s.lng, kind: "num", label: String(s.seq),
-        color: shown === "delivered" ? GREEN : shown === "not_delivered" ? AMBER : NAVY, hollow: shown === "pending",
+        id: `s${s.id}`, lat: s.lat, lng: s.lng, kind: "pin", mark: String(s.seq),
+        color: shown === "delivered" ? GREEN : shown === "not_delivered" ? AMBER : NAVY,
         popup: `Stop ${s.seq}: ${s.buyer} · #${s.orderId}\n${s.status === "pending" ? "Still to do" : `${s.status === "delivered" ? "Delivered" : "Not delivered"} ${clock(s.deliveredAt)}${s.note ? ` · ${s.note}` : ""}`}`,
       });
     }
@@ -134,11 +136,12 @@ export function TripView(p: {
 
   return (
     <ScreenBox className="rounded-xl border border-border">
-      <div className="grid h-full grid-rows-[3fr_2fr] lg:grid-cols-[minmax(0,1fr)_420px] lg:grid-rows-1">
-        <div className="relative min-h-0">
+      <div className="relative h-full">
+        {/* with the panel open, the map's zoom buttons move to its left */}
+        <div className={cn("absolute inset-0", panel && "sm:[&_.maplibregl-ctrl-top-right]:right-[472px]")}>
           <DispatchMap lines={lines} pins={pins} focus={focus} />
           {pings.length > 1 && t0 !== null && t1 !== null ? (
-            <div className="absolute inset-x-3 bottom-3 z-10 flex items-center gap-3 rounded-lg border border-border bg-background/95 px-3 py-2 shadow-sm">
+            <div className={cn("absolute bottom-3 left-3 z-10 flex", panel ? "right-3 sm:right-[476px]" : "right-3")}><div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-border bg-background/95 px-3 py-2 shadow-sm">
               <button type="button" onClick={play} aria-label={replay?.playing ? "Pause" : "Replay the drive"} title={replay?.playing ? "Pause" : "Replay the drive"}
                 className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90">
                 {replay?.playing ? <Pause className="size-4" /> : <Play className="size-4" />}
@@ -153,11 +156,17 @@ export function TripView(p: {
                 <button type="button" onClick={() => setReplay(null)} aria-label="Back to the whole drive" title="Back to the whole drive"
                   className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-input hover:bg-muted"><RotateCcw className="size-4" /></button>
               ) : null}
-            </div>
+            </div></div>
           ) : null}
         </div>
 
-        <aside className="@container flex min-h-0 flex-col border-t border-border lg:border-t-0 lg:border-l">
+        {panel ? null : (
+          <button type="button" onClick={() => setPanel(true)}
+            className="absolute top-3 right-14 z-20 inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background/95 px-3 text-[13px] font-medium shadow-sm hover:bg-muted">
+            <List className="size-4" /> Stops {p.stops.length}
+          </button>
+        )}
+        <aside className={cn("@container absolute top-3 right-3 bottom-3 z-20 flex w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-lg sm:w-[460px]", !panel && "hidden")}>
           <div className="space-y-1.5 border-b border-border px-4 py-2.5 text-[12px] text-muted-foreground">
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               <span className="inline-flex items-center gap-1.5"><i className="h-1 w-5 rounded-full" style={{ background: PLAN_SOLID }} />Planned{p.plannedRoad ? ` ${km(p.plannedM)} by road` : " (straight lines)"}</span>
@@ -166,13 +175,15 @@ export function TripView(p: {
             </div>
             {p.noPin ? <div className="text-amber-700">{p.noPin} {p.noPin === 1 ? "stop has" : "stops have"} no map pin; set it on the customer in Customer Masters.</div> : null}
           </div>
-          <div className="flex shrink-0 gap-5 border-b border-border px-4" role="tablist">
+          <div className="flex shrink-0 items-center gap-5 border-b border-border px-4" role="tablist">
             {tabs.map((x) => (
               <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} onClick={() => setTab(x.id)}
                 className={cn("-mb-px border-b-2 py-2 text-[13px]", tab === x.id ? "border-foreground font-semibold text-foreground" : "border-transparent text-foreground/70 hover:text-foreground")}>
                 {x.label}{x.n ? <span className="ml-1 text-muted-foreground">{x.n}</span> : null}
               </button>
             ))}
+            <button type="button" onClick={() => setPanel(false)} aria-label="Close the panel" title="Close, to see the whole map"
+              className="ml-auto inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-4" /></button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "stops" ? p.stopsPanel : null}
