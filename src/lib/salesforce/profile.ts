@@ -116,7 +116,7 @@ export async function teamDay(date: string): Promise<TeamDayRow[]> {
 export interface TeamTrack {
   path: Array<[number, number]>;
   km: number;
-  visits: Array<{ name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>;
+  visits: Array<{ firm: string; name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>;
 }
 
 /** Everyone's route and visits on `date`, by staff uid, for the team map. */
@@ -127,8 +127,8 @@ export async function teamTracks(date: string): Promise<Record<string, TeamTrack
         where (recorded_at at time zone 'Asia/Kolkata')::date = $1 and (accuracy is null or accuracy <= 100) order by staff_uid, recorded_at`,
       [date],
     ),
-    query<{ uid: string; name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>(
-      `select v.staff_uid as uid, f.name, coalesce(nullif(f.latitude, 0), v.in_lat)::float as lat, coalesce(nullif(f.longitude, 0), v.in_lng)::float as lng,
+    query<{ uid: string; firm: string; name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>(
+      `select v.staff_uid as uid, v.firm_uid as firm, f.name, coalesce(nullif(f.latitude, 0), v.in_lat)::float as lat, coalesce(nullif(f.longitude, 0), v.in_lng)::float as lng,
               v.check_in_at as at, v.verified, v.outcome
          from sf_visit v join fp_firm f on f.uid = v.firm_uid where v.work_date = $1 order by v.check_in_at`,
       [date],
@@ -145,7 +145,23 @@ export async function teamTracks(date: string): Promise<Record<string, TeamTrack
     t.km = km(list);
     t.path = list.filter((_, i) => i % step === 0 || i === list.length - 1).map((p) => [p.lng, p.lat]);
   }
-  for (const v of vis) of(v.uid).visits.push({ name: v.name, lat: v.lat, lng: v.lng, at: new Date(v.at).toISOString(), verified: v.verified, outcome: v.outcome });
+  for (const v of vis) of(v.uid).visits.push({ firm: v.firm, name: v.name, lat: v.lat, lng: v.lng, at: new Date(v.at).toISOString(), verified: v.verified, outcome: v.outcome });
+  return out;
+}
+
+/** A customer assigned to a sales officer, for their map: [firm uid, name, kind, lat, lng]. */
+export type AssignedOutlet = [string, string, PartyKind, number, number];
+
+/** Every sales officer's assigned customers with a map pin (distributors, retailers, parlours...), by staff uid. */
+export async function teamOutlets(): Promise<Record<string, AssignedOutlet[]>> {
+  const rows = await query<{ staff: string; uid: string; name: string; kind: PartyKind; lat: number; lng: number }>(
+    `select f.sales_contact_uid as staff, f.uid, f.name, ${KIND_SQL} as kind, f.latitude::float as lat, f.longitude::float as lng
+       from fp_firm f left join fp_channel ch on ch.uid = f.channel_uid
+      where f.active = 1 and f.sales_contact_uid is not null and nullif(f.latitude, 0) is not null and nullif(f.longitude, 0) is not null
+      order by f.name`,
+  );
+  const out: Record<string, AssignedOutlet[]> = {};
+  for (const r of rows) (out[r.staff] ??= []).push([r.uid, r.name, r.kind, r.lat, r.lng]);
   return out;
 }
 

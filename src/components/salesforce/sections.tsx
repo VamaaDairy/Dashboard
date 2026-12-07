@@ -66,7 +66,6 @@ export async function OfficerDay({ uid, date, href, who }: {
 
   const info = (
     <div className="space-y-2.5">
-      {who}
       <div className="flex items-center gap-2 text-[12.5px]">
         <Link href={href({ date: shiftDay(day.date, -1) })} className="rounded px-1.5 py-0.5 hover:bg-muted" aria-label="Day before">←</Link>
         <span className="font-medium text-foreground">{longDay(day.date)}</span>
@@ -88,6 +87,7 @@ export async function OfficerDay({ uid, date, href, who }: {
   return (
     <>
       <OfficerMapView
+        title={who}
         info={info}
         outlets={outlets}
         track={day.points.map((p) => ({ lat: p.lat, lng: p.lng }))}

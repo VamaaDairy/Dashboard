@@ -4,7 +4,7 @@ import { Designation, inr } from "@/components/salesforce/parts";
 import { OfficerDay, longDay, shiftDay } from "@/components/salesforce/sections";
 import { TeamActivity, type TeamPerson } from "@/components/salesforce/TeamActivity";
 import { one } from "@/lib/db";
-import { teamDay, teamTracks } from "@/lib/salesforce/profile";
+import { teamDay, teamOutlets, teamTracks } from "@/lib/salesforce/profile";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export default async function FieldActivityPage({ searchParams }: { searchParams
   const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
   const officer = sp.officer && /^[0-9a-f-]{36}$/i.test(sp.officer) ? sp.officer : null;
   const retailers = sp.retailers === "1";
-  const [team, tracks] = await Promise.all([teamDay(date), teamTracks(date)]);
+  const [team, tracks, assigned] = await Promise.all([teamDay(date), teamTracks(date), teamOutlets()]);
   const picked = officer ? team.find((t) => t.uid === officer) ?? null : null;
   const link = (patch: { date?: string | null; officer?: string | null; retailers?: boolean }) => {
     const q = new URLSearchParams();
@@ -37,7 +37,7 @@ export default async function FieldActivityPage({ searchParams }: { searchParams
   const verified = team.reduce((a, t) => a + t.verified, 0);
   const orders = team.reduce((a, t) => a + t.orders, 0);
   const value = team.reduce((a, t) => a + t.value, 0);
-  const people: TeamPerson[] = team.map((t) => ({ ...t, path: tracks[t.uid]?.path ?? [], km: tracks[t.uid]?.km ?? 0, stops: tracks[t.uid]?.visits ?? [] }));
+  const people: TeamPerson[] = team.map((t) => ({ ...t, path: tracks[t.uid]?.path ?? [], km: tracks[t.uid]?.km ?? 0, stops: tracks[t.uid]?.visits ?? [], outlets: assigned[t.uid] ?? [] }));
   const dayHref = Object.fromEntries(team.map((t) => [t.uid, link({ officer: t.uid })]));
   const fig = (l: string, v: string, n?: string) => (
     <div key={l} className="min-w-0">
@@ -64,13 +64,11 @@ export default async function FieldActivityPage({ searchParams }: { searchParams
               </div>
             } />
         ) : (
-          /* everyone's day is map first too: the map fills the page, the team and the day's figures in a panel over it */
-          <TeamActivity people={people} dayHref={dayHref} header={
+          /* everyone's day is map first too: the map fills the page, the team and the day's figures in a panel beside it */
+          <TeamActivity people={people} dayHref={dayHref}
+            title={<div className="flex items-center gap-2 text-[14px]"><MapPinned className="size-4 text-muted-foreground" /><span className="font-semibold text-foreground">Field activity</span></div>}
+            header={
             <div className="space-y-2.5">
-              <div className="flex items-center gap-2 text-[13px]">
-                <MapPinned className="size-4 text-muted-foreground" />
-                <span className="font-semibold text-foreground">Field activity</span>
-              </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
                 <Link href={link({ date: shiftDay(date, -1) })} className="rounded px-1.5 py-0.5 hover:bg-muted" aria-label="Day before">←</Link>
                 <span className="font-medium text-foreground">{longDay(date)}</span>
