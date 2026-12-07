@@ -1,4 +1,4 @@
-import { tellBuyersOf } from "@/lib/orders/notify";
+import { tellBuyersOf, tellOfficers } from "@/lib/orders/notify";
 import "server-only";
 import { priceWithOffers, writeOrderLines } from "./offers";
 import { randomBytes, randomInt } from "node:crypto";
@@ -447,6 +447,11 @@ export async function placeDistOrder(
     await tellBuyersOf([placed.uid], (o) => ({
       title: `New order #${o.orderId} from Sales officer ${login.name}`,
       body: `${lines.length} ${lines.length === 1 ? "product" : "products"} · ₹${total.toLocaleString("en-IN")}. You can change it in the app until 8 pm the day before delivery.`,
+    }));  } else {
+    // the party placed it itself: its sales officer hears of it in Gaia Salesforce
+    await tellOfficers([placed.uid], (o) => ({
+      title: `New order #${o.orderId}`,
+      body: `${lines.length} ${lines.length === 1 ? "product" : "products"} · ₹${total.toLocaleString("en-IN")}, placed in the app.`,
     }));
   }
   return { ok: true as const, orderId: placed.orderId, total: placed.total };

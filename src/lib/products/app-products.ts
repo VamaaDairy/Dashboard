@@ -200,18 +200,34 @@ export async function appCatalog(channel: AppChannel, skus?: string[]): Promise<
   const products = raw.map(shape);
   const cats = await categoryOrder(channel, products.map((p) => p.category));
   const sorts = new Map(raw.map((r) => [r.uid, r.sort]));
-  return inOrder(products, sorts, cats).map((p) => ({
-    sku: p.sku,
-    name: p.name,
-    category: p.category,
-    subCategory: p.category,
-    size: p.size,
-    mrp: p.mrp,
-    price: p.mrp,
-    description: p.description,
-    image: p.image,
-    images: p.images,
-  }));
+  return inOrder(products, sorts, cats).map((p) => {
+    // the trade apps sell a crate / box product by its pack: named without the pack's word, sized as the pack
+    const t = channel === "d2c" ? { name: p.name, size: p.size } : tradeLabel(p.name, p.size, p.pack);
+    return {
+      sku: p.sku,
+      name: t.name,
+      category: p.category,
+      subCategory: p.category,
+      size: t.size,
+      mrp: p.mrp,
+      price: p.mrp,
+      description: p.description,
+      image: p.image,
+      images: p.images,
+    };
+  });
+}
+
+/**
+ * How the Distributors / Retail / Salesforce apps label a product sold by its crate / box: the name without the pack's
+ * own word ("Gaia Shahi Rabdi Box" -> "Gaia Shahi Rabdi") and the size as what one pack holds ("6 x 80 g",
+ * "24 x 500 ml"). A product sold by the piece keeps its name and size.
+ */
+export function tradeLabel(name: string, size: string | null, pack: Pack | null): { name: string; size: string | null } {
+  if (!pack) return { name, size };
+  const bare = name.replace(/\s+(box|boxes|crt|crate|tray|case|cbx|bkt|pkt)\.?$/i, "").trim() || name;
+  const piece = size?.replace(/^\d+\s*[x×*]\s*/i, "").trim() || null;
+  return { name: bare, size: piece ? `${pack.per} x ${piece}` : `${pack.per} ${pack.base.toLowerCase()}` };
 }
 
 /**
