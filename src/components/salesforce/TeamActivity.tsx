@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Search, Users, X } from "lucide-react";
+import { ChevronRight, Search, X } from "lucide-react";
 import { DispatchMap, type MapLine, type MapPin } from "@/components/shop/DispatchMap";
 import { GREY, ROUTE_COLOURS } from "@/components/shop/route-colors";
-import { ScreenBox } from "@/app/app-orders/dispatch/screen";
+import { KINDS, KIND_LABEL, TYPE_COLOUR, type Kind } from "./SalesDayMap";
+import { SideMapBox } from "./SideMapBox";
 import type { LngLat } from "@/lib/shop/track";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +28,9 @@ export interface TeamPerson {
   value: number;
   path: Array<[number, number]>;
   km: number;
-  stops: Array<{ name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>;
+  stops: Array<{ firm: string; name: string; lat: number; lng: number; at: string; verified: boolean; outcome: string | null }>;
+  /** their assigned customers with a map pin: [firm uid, name, kind, lat, lng] */
+  outlets: Array<[string, string, Kind, number, number]>;
 }
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
@@ -36,18 +39,20 @@ const OUTCOME: Record<string, string> = { order: "took an order", no_order: "no 
 type Show = "all" | "field" | "idle";
 
 /**
- * The sales team's day on one map that fills the screen: each person in their own colour - the route their phone
- * recorded, their outlet visits (numbered in order) and where they are now, named. A panel over the map's right side
- * lists everyone; picking a person brings their route forward (the others fade) and links to their full day.
+ * The sales team's day on one map that fills the screen, with nothing written on it: each person in their own colour -
+ * the route their phone recorded, their outlet visits and where they are now (names on a tap). The team is listed in
+ * a panel beside the map; picking a person brings their route forward (the others fade), puts every customer assigned
+ * to them on the map (distributors, retailers... each kind its colour) and links to their full day.
  */
-export function TeamActivity({ people, header, dayHref }: {
+export function TeamActivity({ people, title, header, dayHref }: {
   people: TeamPerson[];
+  /** the panel's top row, beside the full screen button */
+  title: React.ReactNode;
   /** the date line and figures, at the top of the panel (server-rendered) */
   header: React.ReactNode;
   /** the link to one person's full day */
   dayHref: Record<string, string>;
 }) {
-  const [panel, setPanel] = useState(true);
   const [sel, setSel] = useState<string | null>(null);
   const [show, setShow] = useState<Show>("all");
   const [q, setQ] = useState("");
@@ -67,14 +72,19 @@ export function TeamActivity({ people, header, dayHref }: {
     for (const p of people) {
       const c = colour.get(p.uid)!;
       const dim = !!sel && sel !== p.uid;
-      // visits: numbered in the order they were made, only for the person picked or when nobody is (a crowded map otherwise)
+      // the person picked: every customer assigned to them, in its kind's colour (a visited one is under its visit circle)
+      if (sel === p.uid) for (const [firm, name, kind, lat, lng] of p.outlets) {
+        const seen = p.stops.find((v) => v.firm === firm);
+        if (!seen) out.push({ id: `${p.uid}-o${firm}`, lat, lng, kind: "dot", color: TYPE_COLOUR[kind], popup: `${name} · ${KIND_LABEL[kind]} · not visited` });
+      }
+      // visits: circles in their colour (hollow when not on location), only for the person picked or when nobody is
       if (!sel || sel === p.uid) p.stops.forEach((v, i) => out.push({
-        id: `${p.uid}-v${i}`, lat: v.lat, lng: v.lng, kind: "num", mark: String(i + 1), label: String(i + 1), color: c, hollow: !v.verified, dim,
+        id: `${p.uid}-v${i}`, lat: v.lat, lng: v.lng, kind: "num", label: "", color: c, hollow: !v.verified, dim, top: true,
         popup: `${p.name} · visit ${i + 1}: ${v.name}\n${time(v.at)}${v.verified ? " · on location" : " · not on location"}${v.outcome ? ` · ${OUTCOME[v.outcome] ?? v.outcome}` : ""}`,
       }));
       const here = at(p);
       if (here) out.push({
-        id: p.uid, lat: here.lat, lng: here.lng, kind: "pill", top: sel === p.uid, dim, color: p.dayEnded ? GREY : c, label: p.name.split(" ")[0],
+        id: p.uid, lat: here.lat, lng: here.lng, kind: "pin", top: true, dim, color: p.dayEnded ? GREY : c,
         popup: `${p.name}${p.designation ? ` · ${p.designation}` : ""}\n${p.last ? `last seen ${time(p.last.at)}` : "punched in here"}${p.dayEnded ? ` · day ended ${time(p.dayEnded)}` : ""}`,
       });
     }
@@ -85,44 +95,36 @@ export function TeamActivity({ people, header, dayHref }: {
     setSel(uid);
     const p = uid ? people.find((x) => x.uid === uid) : null;
     if (!p) return;
-    const pts: LngLat[] = [...p.path, ...p.stops.map((v) => [v.lng, v.lat] as LngLat)];
+    const pts: LngLat[] = [...p.path, ...p.stops.map((v) => [v.lng, v.lat] as LngLat), ...p.outlets.map((o) => [o[4], o[3]] as LngLat)];
     const here = at(p);
     if (here) pts.push([here.lng, here.lat]);
     if (pts.length) setFocus({ key: `${uid}-${Date.now()}`, points: pts });
   };
   const chosen = sel ? people.find((p) => p.uid === sel) ?? null : null;
+  const kinds = chosen ? KINDS.map((k) => [k, chosen.outlets.filter((o) => o[2] === k).length] as const).filter(([, n]) => n > 0) : [];
   const counts = { all: people.length, field: people.filter((p) => p.dayStarted).length, idle: people.filter((p) => !p.dayStarted).length };
 
   return (
-    <ScreenBox className="rounded-xl border border-border">
-      <div className="relative h-full">
-        <div className={cn("absolute inset-0", panel && "sm:[&_.maplibregl-ctrl-top-right]:right-[432px]")}>
-          <DispatchMap lines={lines} pins={pins} focus={focus} onPin={(id) => pick(id.includes("-v") ? id.split("-v")[0] : id)}
-            onLine={(id) => pick(id)} />
-        </div>
-
-        {chosen ? (
-          <div className={cn("absolute top-3 left-14 z-10 flex max-w-[calc(100%-5rem)] items-center gap-2 rounded-lg border border-border bg-background/95 px-3 py-1.5 text-[13px] shadow-sm", panel && "sm:max-w-[calc(100%-32rem)]")}>
-            <i className="size-2.5 shrink-0 rounded-full" style={{ background: colour.get(chosen.uid) }} />
-            <span className="truncate font-medium">{chosen.name}</span>
-            <span className="shrink-0 text-muted-foreground">{chosen.km ? `${chosen.km} km · ` : ""}{chosen.visits} visit{chosen.visits === 1 ? "" : "s"}</span>
-            <button type="button" onClick={() => pick(null)} aria-label="Show everyone" title="Show everyone" className="ml-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-3.5" /></button>
-          </div>
-        ) : null}
-
-        {panel ? null : (
-          <button type="button" onClick={() => setPanel(true)}
-            className="absolute top-3 right-14 z-20 inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background/95 px-3 text-[13px] font-medium shadow-sm hover:bg-muted">
-            <Users className="size-4" /> Team {people.length}
-          </button>
-        )}
-
-        <aside className={cn("absolute top-3 right-3 bottom-3 z-20 flex w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-lg sm:w-[420px]", !panel && "hidden")}>
-          <div className="flex items-start gap-2 border-b border-border px-4 py-3">
-            <div className="min-w-0 flex-1">{header}</div>
-            <button type="button" onClick={() => setPanel(false)} aria-label="Close the panel" title="Close, to see the whole map"
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-4" /></button>
-          </div>
+    <SideMapBox title={title} map={
+      <DispatchMap lines={lines} pins={pins} focus={focus}
+        onPin={(id) => { const uid = id.split(/-[vo]/)[0]; if (people.some((x) => x.uid === uid)) pick(uid); }}
+        onLine={(id) => pick(id)} />
+    }>
+          <div className="border-b border-border px-4 py-3">{header}</div>
+          {chosen ? (
+            <div className="space-y-1.5 border-b border-border bg-muted/40 px-4 py-2.5 text-[12px]">
+              <div className="flex items-center gap-2 text-[13px]">
+                <i className="size-2.5 shrink-0 rounded-full" style={{ background: colour.get(chosen.uid) }} />
+                <span className="truncate font-medium text-foreground">{chosen.name}</span>
+                <button type="button" onClick={() => pick(null)} className="ml-auto inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"><X className="size-3.5" />Everyone</button>
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-full" style={{ background: colour.get(chosen.uid) }} />Visited (hollow: off location)</span>
+                {kinds.map(([k, n]) => <span key={k} className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-full" style={{ background: TYPE_COLOUR[k] }} />{KIND_LABEL[k]} {n}</span>)}
+                {!chosen.outlets.length ? <span>No assigned customers with a map pin</span> : null}
+              </div>
+            </div>
+          ) : null}
           <div className="space-y-2 border-b border-border px-4 py-2.5">
             <div className="flex items-center gap-4 text-[13px]" role="tablist">
               {([["all", "Everyone"], ["field", "Started"], ["idle", "Not started"]] as const).map(([k, l]) => (
@@ -137,7 +139,7 @@ export function TeamActivity({ people, header, dayHref }: {
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a person" className="min-w-0 flex-1 bg-transparent outline-none" />
             </label>
           </div>
-          <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+          <ul className="divide-y divide-border">
             {listed.map((p) => (
               <li key={p.uid} className={cn(sel === p.uid && "bg-muted/60")}>
                 <div className="flex items-start gap-3 px-4 py-2.5">
@@ -179,8 +181,6 @@ export function TeamActivity({ people, header, dayHref }: {
             ))}
             {!listed.length ? <li className="px-4 py-8 text-center text-[13px] text-muted-foreground">{people.length ? "Nobody here." : "Nobody is in the sales team yet."}</li> : null}
           </ul>
-        </aside>
-      </div>
-    </ScreenBox>
+    </SideMapBox>
   );
 }
