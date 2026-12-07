@@ -206,6 +206,23 @@ export function solveVoucher(lines: PartyLine[], bills: BillLine[], ourBills: (l
   return go(0, 0);
 }
 
+/**
+ * When a voucher's bill lines can't be made to add up to its party lines (a part Tally keeps without a bill name, which
+ * the copy doesn't have): every bill line still goes on its bill, on the side Tally gives it (else the line's own side,
+ * a GST hold in a receipt the other way), each with the first party line of its ledger; what doesn't add up is left as
+ * the difference. Marked unsure (check in Tally).
+ */
+export function roughSplit(lines: PartyLine[], bills: BillLine[]): Solved {
+  const taken = new Set<number>();
+  return lines.map((line) => {
+    const grp = bills.filter((b, i) => !taken.has(i) && b.ledger === line.ledger && (taken.add(i), true));
+    const def = line.amount >= 0 ? 1 : -1;
+    const signs = grp.map((b) => (b.side === 1 || b.side === -1 ? b.side : line.type === "Receipt" && HOLD.test(b.name) ? -def : def));
+    const onAccount = cents(line.amount) - grp.reduce((s, b, i) => s + signs[i] * cents(b.amount), 0);
+    return { line, grp, signs, onAccount, sure: false };
+  });
+}
+
 const COLUMN_OF_TYPE = (type: string): Column | null =>
   /^sales$/i.test(type) ? "bill" : /receipt/i.test(type) ? "payment" : /credit note|sales return/i.test(type) ? "cn" : null;
 
@@ -249,14 +266,19 @@ export function billWise(
       }
       continue;
     }
-    const sol = solveVoucher(lines, bills, (l) => ours.get(l) ?? new Set());
+    const solved = solveVoucher(lines, bills, (l) => ours.get(l) ?? new Set());
+    // never drop a sale's bills: one that doesn't add up keeps them, with the difference shown apart. Other vouchers
+    // (a credit note netting a hundred bills either way) can't be read without Tally's sides: left apart until the
+    // copy has them (db/148)
+    const sol = solved ?? (head.type === "Sales" || bills.every((b) => b.side === 1 || b.side === -1) ? roughSplit(lines, bills) : null);
     if (!sol) {
       for (const l of lines) loose.push({ ...at, ledger: l.ledger, ref: null, amount: l.amount, why: "not split" });
+      if (!unsureVids.has(head.vid)) { unsureVids.add(head.vid); unsureVouchers.push(at); }
       continue;
     }
     for (const g of sol) {
       g.grp.forEach((b, i) => allocs.push({ vid: head.vid, ...at, ledger: b.ledger, ref: b.name, amount: g.signs[i] * b.amount, sure: g.sure }));
-      if (g.onAccount) loose.push({ ...at, ledger: g.line.ledger, ref: null, amount: g.onAccount / 100, why: "on account" });
+      if (g.onAccount) loose.push({ ...at, ledger: g.line.ledger, ref: null, amount: g.onAccount / 100, why: solved ? "on account" : "not split" });
       if (!g.sure && !unsureVids.has(head.vid)) { unsureVids.add(head.vid); unsureVouchers.push(at); }
     }
   }
