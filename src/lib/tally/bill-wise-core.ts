@@ -27,7 +27,9 @@ export interface OtherLine { vid: string; line: number; ledger: string; amount: 
 
 export type Column = "bill" | "payment" | "cn" | "tds" | "gst" | "other";
 /** One thing that happened to a bill, for its detail. Amount: what it takes off the bill (a credit is positive). */
-export interface BillEntry { date: string; type: string; number: string | null; ref: string; column: Column; amount: number; ledger: string; sure: boolean }
+export interface BillEntry { date: string; type: string; number: string | null; ref: string; column: Column; amount: number; ledger: string; sure: boolean;
+  /** Tally kept it on account: set against the oldest open bill here (the bill had no bill line in Tally). */
+  matched?: boolean }
 
 export interface BillRow {
   /** The party ledger the bill is in, and its short tag ("2026-27", "2025-26 · Fresh"). */
@@ -52,6 +54,8 @@ export interface BillRow {
   entries: BillEntry[];
   /** A voucher on it could be read more than one way (identical amounts): check it in Tally. */
   unsure: boolean;
+  /** Tally booked the sale without a bill line (it sits on account there). */
+  plain?: boolean;
 }
 
 export interface LooseItem { date: string; type: string; number: string | null; ledger: string; ref: string | null; amount: number; why: "on account" | "their ref" | "hold without bill" | "not split" | "repeat" }
@@ -252,17 +256,18 @@ export function billWise(
     else if (v.head.number) v.lines.forEach((l) => addOurs(l.ledger, v.head.number!));
   }
 
-  type Alloc = { vid: string; date: string; type: string; number: string | null; ledger: string; ref: string; amount: number; sure: boolean };
+  type Alloc = { vid: string; date: string; type: string; number: string | null; ledger: string; ref: string; amount: number; sure: boolean; plain?: boolean };
   const allocs: Alloc[] = [];
   const loose: LooseItem[] = [];
   const unsureVouchers: BillWise["unsureVouchers"] = [];
   const unsureVids = new Set<string>();
+  const looseVid = new Map<LooseItem, string>();
   for (const { head, lines, bills } of byVoucher.values()) {
     const at = { date: head.date, type: head.type, number: head.number };
     if (!bills.length) {
       for (const l of lines) {
-        if (head.type === "Sales" && head.number) allocs.push({ vid: head.vid, ...at, ledger: l.ledger, ref: head.number, amount: l.amount, sure: true });
-        else loose.push({ ...at, ledger: l.ledger, ref: null, amount: l.amount, why: "on account" });
+        if (head.type === "Sales" && head.number) allocs.push({ vid: head.vid, ...at, ledger: l.ledger, ref: head.number, amount: l.amount, sure: true, plain: true });
+        else { const it: LooseItem = { ...at, ledger: l.ledger, ref: null, amount: l.amount, why: "on account" }; loose.push(it); looseVid.set(it, head.vid); }
       }
       continue;
     }
@@ -310,6 +315,7 @@ export function billWise(
     if (a.date < row.date) row.date = a.date;
     row.entries.push({ date: a.date, type: a.type, number: a.number, ref: a.ref, column: "bill", amount: r2(-a.amount), ledger: a.ledger, sure: a.sure });
     if (!a.sure) row.unsure = true;
+    if (a.plain) row.plain = true;
     rows.set(k, row);
   }
   // the bill a ref is for: that number on the same ledger (of several, one a year: the latest dated on or before the
@@ -360,6 +366,33 @@ export function billWise(
     else if (a.type === "Journal" && (otherOf.get(a.vid) ?? []).some((o) => isTds(o.ledger))) put(row, a, "tds", a.amount);
     else put(row, a, "other", a.amount);
   }
+
+  // sales Tally booked without a bill line sit on account there, and so do the receipts that paid them: each credit on
+  // account settles the oldest open such bills of its ledger dated up to it (oldest bill first), the rest stays apart
+  const openOf = (r: BillRow) => r2(r.amount - r.payment - r.cn - r.tds - r.gst - r.other);
+  const plainOf = new Map<string, BillRow[]>();
+  for (const r of rows.values()) if (r.plain) plainOf.set(r.ledger, [...(plainOf.get(r.ledger) ?? []), r]);
+  for (const list of plainOf.values()) list.sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no, undefined, { numeric: true }));
+  const credits = loose.filter((l) => l.why === "on account" && l.amount > 0 && plainOf.has(l.ledger)).sort((a, b) => a.date.localeCompare(b.date));
+  for (const c of credits) {
+    const vid = looseVid.get(c) ?? "";
+    const tdsVoucher = c.type === "Journal" && (otherOf.get(vid) ?? []).some((o) => isTds(o.ledger));
+    const kind = COLUMN_OF_TYPE(c.type);
+    const column: Exclude<Column, "bill"> = tdsVoucher ? "tds" : kind === "payment" ? "payment" : kind === "cn" ? "cn" : "other";
+    let left = cents(c.amount);
+    for (const r of plainOf.get(c.ledger)!) {
+      if (left <= 0 || r.date > c.date) break;
+      const open = cents(openOf(r));
+      if (open <= 0) continue;
+      const take = Math.min(open, left);
+      put(r, { vid, date: c.date, type: c.type, number: c.number, ledger: c.ledger, ref: "", amount: take / 100, sure: true }, column, take / 100);
+      r.entries[r.entries.length - 1].matched = true;
+      left -= take;
+    }
+    c.amount = left / 100;
+  }
+  const used = new Set(credits.filter((c) => cents(c.amount) === 0));
+  for (let i = loose.length - 1; i >= 0; i--) if (used.has(loose[i])) loose.splice(i, 1);
 
   const bills = [...rows.values()].map((r) => ({
     ...r,

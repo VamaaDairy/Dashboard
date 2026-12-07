@@ -55,7 +55,10 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
   const fromDay = from === "all" ? null : from ?? current;
   const inPeriod = (d: string) => (!fromDay || d >= fromDay) && (!to || d <= to);
   const q = find.trim().toLowerCase();
-  const period = data.bills.filter((b) => inPeriod(b.date) && (!q || b.no.toLowerCase().includes(q)));
+  // the current ledger also keeps older bills still open, as Tally's pending bills do
+  const stillOpen = (b: BillRow) => Math.abs(b.outstanding) >= 1 || Math.abs(b.gst) >= 1;
+  const billIn = (b: BillRow) => inPeriod(b.date) || (!from && !to && stillOpen(b));
+  const period = data.bills.filter((b) => billIn(b) && (!q || b.no.toLowerCase().includes(q)));
   const rows = period.filter((b) => matches(b, filter));
   const loose = data.loose.filter((l) => inPeriod(l.date) && (!q || (l.ref ?? l.number ?? "").toLowerCase().includes(q)));
   const sum = (list: BillRow[], k: "amount" | "payment" | "cn" | "tds" | "gst" | "other" | "outstanding") => list.reduce((t, b) => t + b[k], 0);
@@ -115,7 +118,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
           </label>
           <button type="submit" className="h-8 rounded-md border border-border px-3 text-[13px] text-foreground hover:bg-muted">Show</button>
           <Link href={keep({ from: "all", to: null, b: null })} scroll={false} className={cn("pb-1.5", from === "all" ? on : link)}>All years</Link>
-          {current ? <Link href={keep({ from: null, to: null, b: null })} scroll={false} className={cn("pb-1.5", !from ? on : link)}>Current ledger (from {day(current)})</Link> : null}
+          {current ? <Link href={keep({ from: null, to: null, b: null })} scroll={false} className={cn("pb-1.5", !from ? on : link)}>Current ledger (from {day(current)}) and older bills still open</Link> : null}
         </form>
 
         {rows.length ? (
@@ -226,7 +229,7 @@ function BillLines({ b, open, anyOther, cols, href, dateCell }: {
                     <td className="py-1 pr-4 font-mono">{e.ref}</td>
                     <td className="py-1 pr-4">{COLUMN[e.column]}</td>
                     <td className="py-1 pr-4 text-right tabular-nums">{money(e.amount)}</td>
-                    <td className="py-1 text-tertiary-foreground">{e.sure ? "" : "check in Tally"}</td>
+                    <td className="py-1 text-tertiary-foreground">{e.matched ? "on account in Tally, set against the oldest bill" : e.sure ? "" : "check in Tally"}</td>
                   </tr>
                 ))}
               </tbody>
