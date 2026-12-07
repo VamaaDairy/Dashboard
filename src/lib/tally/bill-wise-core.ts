@@ -3,13 +3,16 @@
  * returns / credit notes, TDS and the GST the party held back, and what is still missing - the "Payment Details"
  * sheet the accounts team keeps by hand (Bill Amt, Payment Received, CN Amt, TDS Amt, GST, Outstanding).
  *
- * The copy keeps every bill allocation (tally_voucher_bill) but without its debit / credit side (the sync stores the
- * amount as a plain number), and drops "On Account" parts, which have no name. Both are worked out here from the
- * voucher's own party lines, which do carry the side: an entry's allocations, with their sides, add up to the entry.
+ * The copy keeps every bill allocation (tally_voucher_bill) with its debit / credit side as Tally gives it (db/148;
+ * bills copied before that have no side), and drops "On Account" parts, which have no name. With the side known, it is
+ * used as it is. Without it, it is worked out from the voucher's own party lines, which do carry the side: an entry's
+ * allocations, with their sides, add up to the entry.
  *   1. In a receipt, a "<bill> GST TAX HOLD" ref is money held back: always the debit side.
  *   2. Then a bill named twice in the voucher (the smaller line), or a ref of the party's own (not one of our bills).
  *   3. Else any lines that make it add up; when more than one choice adds up the voucher is marked "check in Tally".
- * What the allocations don't cover is on account. Nothing is dropped: every party line ends on a bill or in
+ * What the allocations don't cover is on account. A bill no. Tally has twice on one date for the same amount (twice in one
+ * receipt, or two sales returns) counts once; the second goes to "not against a bill" as a repeat. Bills that reuse a
+ * plain number in another financial year ("163" in 2023-24 and in 2024-25) stay two bills. Nothing is dropped: every party line ends on a bill or in
  * "not against a bill", so bills due + not against a bill + the balance brought forward = Tally's balance, to the paisa.
  *
  * Pure (no database): the loader in bill-wise.ts reads the rows; db/bill-wise-selftest.ts checks this file.
@@ -17,8 +20,8 @@
 
 /** One line of a party ledger in a voucher (Tally's sign: negative = debit, as on a sale). */
 export interface PartyLine { vid: string; line: number; ledger: string; amount: number; date: string; type: string; number: string | null }
-/** One bill allocation as the copy keeps it: amount without its side. */
-export interface BillLine { vid: string; line: number; ledger: string; name: string; type: string | null; amount: number }
+/** One bill allocation as the copy keeps it: amount without its side, and the side when the copy has it (1 credit, -1 debit). */
+export interface BillLine { vid: string; line: number; ledger: string; name: string; type: string | null; amount: number; side?: number | null }
 /** A line of another ledger in the same voucher (the bank, TDS, the sales ledger...). */
 export interface OtherLine { vid: string; line: number; ledger: string; amount: number }
 
@@ -51,7 +54,7 @@ export interface BillRow {
   unsure: boolean;
 }
 
-export interface LooseItem { date: string; type: string; number: string | null; ledger: string; ref: string | null; amount: number; why: "on account" | "their ref" | "hold without bill" | "not split" }
+export interface LooseItem { date: string; type: string; number: string | null; ledger: string; ref: string | null; amount: number; why: "on account" | "their ref" | "hold without bill" | "not split" | "repeat" }
 
 export interface BillWise {
   bills: BillRow[];
@@ -138,6 +141,12 @@ export function countFlips(abs: number[], f: number): number {
 /** One party line and the allocations under it: each allocation's side (+1 credit, -1 debit), what is on account. */
 export function solveGroup(grp: BillLine[], target: number, kind: string, ourBills: Set<string>): { signs: number[]; onAccount: number; sure: boolean } | null {
   const def = target >= 0 ? 1 : -1, t = Math.abs(target), abs = grp.map((b) => cents(b.amount));
+  // Tally's own sides: what they don't cover is on account (on the line's side)
+  if (grp.length && grp.every((b) => b.side === 1 || b.side === -1)) {
+    const signs = grp.map((b) => b.side as number);
+    const rest = target - abs.reduce((s, a, i) => s + signs[i] * a, 0);
+    return rest * def < 0 ? null : { signs, onAccount: rest, sure: true };
+  }
   const forced = new Set<number>();
   if (kind === "Receipt") grp.forEach((b, i) => { if (HOLD.test(b.name)) forced.add(i); });
   const rest = abs.map((a, i) => (forced.has(i) ? 0 : a));
@@ -252,28 +261,45 @@ export function billWise(
     }
   }
 
-  // the bills: a ref a sale debits, on its ledger
-  const key = (ledger: string, no: string) => `${ledger}|${no.trim()}`;
+  // the bills: a ref a sale debits, on its ledger, in its financial year (plain numbers start again each year)
+  const fy = (d: string) => (Number(d.slice(5, 7)) >= 4 ? Number(d.slice(0, 4)) : Number(d.slice(0, 4)) - 1);
+  const key = (ledger: string, no: string, date: string) => `${ledger}|${no.trim()}|${fy(date)}`;
+  // a line Tally has twice on one bill and date, for the same amount and kind: counted once
+  const seen = new Set<string>();
+  const repeat = (row: BillRow, a: Alloc) => {
+    const k = `${row.ledger}|${row.no}|${row.date}|${a.date}|${a.type}|${a.ref.trim()}|${cents(a.amount)}`;
+    if (!seen.has(k)) { seen.add(k); return false; }
+    loose.push({ date: a.date, type: a.type, number: a.number, ledger: a.ledger, ref: a.ref, amount: a.amount, why: "repeat" });
+    return true;
+  };
   const rows = new Map<string, BillRow>();
   const particulars = (vid: string) =>
     (otherOf.get(vid) ?? []).sort((a, b) => a.line - b.line).find((o) => /sale/i.test(o.ledger) && !/gst|cgst|sgst|igst|round/i.test(o.ledger))?.ledger ?? "";
   for (const a of allocs) {
     if (a.type !== "Sales") continue;
-    const k = key(a.ledger, a.ref);
+    const k = key(a.ledger, a.ref, a.date);
     const row = rows.get(k) ?? {
       ledger: a.ledger, no: a.ref.trim(), date: a.date, particulars: particulars(a.vid), type: "Sales",
       amount: 0, payment: 0, cn: 0, tds: 0, gst: 0, other: 0, outstanding: 0,
       dates: { payment: null, cn: null, tds: null, gst: null }, entries: [], unsure: false,
     };
+    if (repeat(row, a)) continue;
     row.amount = r2(row.amount - a.amount);
     if (a.date < row.date) row.date = a.date;
     row.entries.push({ date: a.date, type: a.type, number: a.number, ref: a.ref, column: "bill", amount: r2(-a.amount), ledger: a.ledger, sure: a.sure });
     if (!a.sure) row.unsure = true;
     rows.set(k, row);
   }
-  // a ref on one of the party's ledgers for a bill of another one: the same number, when only one bill has it
-  const byNo = new Map<string, BillRow | null>();
-  for (const r of rows.values()) byNo.set(r.no, byNo.has(r.no) ? null : r);
+  // the bill a ref is for: that number on the same ledger (of several, one a year: the latest dated on or before the
+  // entry, else the first); else on another of the party's ledgers, when only one bill has the number
+  const byNo = new Map<string, BillRow[]>();
+  for (const r of rows.values()) byNo.set(r.no, [...(byNo.get(r.no) ?? []), r]);
+  const billFor = (ledger: string, no: string, date: string): BillRow | null => {
+    const all = byNo.get(no) ?? [];
+    const mine = all.filter((r) => r.ledger === ledger).sort((x, y) => x.date.localeCompare(y.date));
+    if (mine.length) return mine.filter((r) => r.date <= date).at(-1) ?? mine[0];
+    return all.length === 1 ? all[0] : null;
+  };
 
   // TDS cut inside a receipt goes with its bills, by what each bill got
   const tdsIn = (vid: string) => -(otherOf.get(vid) ?? []).filter((o) => isTds(o.ledger)).reduce((s, o) => s + o.amount, 0);
@@ -294,11 +320,12 @@ export function billWise(
     if (a.type === "Sales") continue;
     const hold = HOLD.exec(a.ref);
     const no = (hold ? hold[1] : a.ref).trim();
-    const row = rows.get(key(a.ledger, no)) ?? byNo.get(no) ?? null;
+    const row = billFor(a.ledger, no, a.date);
     if (!row) {
       loose.push({ date: a.date, type: a.type, number: a.number, ledger: a.ledger, ref: a.ref, amount: a.amount, why: hold ? "hold without bill" : "their ref" });
       continue;
     }
+    if (repeat(row, a)) continue;
     const column = COLUMN_OF_TYPE(a.type);
     if (column === "payment") {
       const tds = a.amount > 0 && tdsIn(a.vid) ? r2((tdsIn(a.vid) * a.amount) / receiptCredit.get(a.vid)!) : 0;

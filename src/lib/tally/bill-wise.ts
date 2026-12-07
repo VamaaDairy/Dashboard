@@ -20,7 +20,7 @@ export async function loadBillWise(ledgers: string[]): Promise<BillWise> {
       [ledgers],
     ),
     query<BillLine>(
-      `select voucher_id::text as vid, line, ledger, name, type, amount::float8 as amount
+      `select voucher_id::text as vid, line, ledger, name, type, amount::float8 as amount, side
          from tally_voucher_bill where ledger = any($1)`,
       [ledgers],
     ),

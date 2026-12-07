@@ -25,6 +25,7 @@ const WHY: Record<BillWise["loose"][number]["why"], string> = {
   "their ref": "Their reference, not one of our bills",
   "hold without bill": "GST hold, bill not found",
   "not split": "Not split in Tally",
+  repeat: "Same bill no. twice on this date: counted once on the bill",
 };
 
 const matches = (b: BillRow, f: BillFilter) => {
