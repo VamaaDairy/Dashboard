@@ -116,8 +116,8 @@ export async function saveStatement(tallyName: string, fileName: string, lines: 
 
 /** What their statement says about one of our bills. */
 export interface StatementBill {
-  /** what they booked for the bill (their invoice line, after short quantity) */
-  booked: number;
+  /** what they booked for the bill (their invoice line, after short quantity); null: no invoice line, only GST or credit lines */
+  booked: number | null;
   /** what they say they still owe on it: the invoice not yet paid and the GST they still hold */
   owes: number;
   /** of which GST they hold back */
@@ -132,6 +132,8 @@ export interface Statement {
   uploadedBy: string;
   /** the date of the last of our bills they have booked in it */
   upTo: string | null;
+  /** the date of the first: our bills before it can't be in the file */
+  from: string | null;
   /** everything still open in it, by its status: what they say they owe us in all */
   owes: number;
   byStatus: Array<{ status: string; amount: number }>;
@@ -145,15 +147,16 @@ export const billKey = (no: string, date: string) => `${fyOfDay(date)}|${billNoO
 export async function loadStatement(tallyName: string | null): Promise<Statement | null> {
   if (!takesStatement(tallyName)) return null;
   const party = ledgerBase(tallyName!);
-  const [head] = await query<{ file_name: string; uploaded_at: string; uploaded_by: string; up_to: string | null }>(
+  const [head] = await query<{ file_name: string; uploaded_at: string; uploaded_by: string; up_to: string | null; from_day: string | null }>(
     `select s.file_name, s.uploaded_at::text, s.uploaded_by,
-            (select to_char(max(doc_date), 'YYYY-MM-DD') from party_statement_line l where l.party = s.party and l.doc_type = 'G1') as up_to
+            (select to_char(max(doc_date), 'YYYY-MM-DD') from party_statement_line l where l.party = s.party and l.doc_type = 'G1') as up_to,
+            (select to_char(min(doc_date), 'YYYY-MM-DD') from party_statement_line l where l.party = s.party and l.doc_type = 'G1') as from_day
        from party_statement s where s.party = $1`,
     [party],
   );
   if (!head) return null;
   const [bills, open] = await Promise.all([
-    query<{ k: string; booked: number; owes: number; gst: number; status: string | null }>(
+    query<{ k: string; booked: number | null; owes: number; gst: number; status: string | null }>(
       `select bill_fy || '|' || bill_no as k,
               -sum(amount) filter (where doc_type = 'G1')::float8 as booked,
               -coalesce(sum(amount) filter (where status <> 'ALREADY_CLEARED'), 0)::float8 as owes,
@@ -169,8 +172,26 @@ export async function loadStatement(tallyName: string | null): Promise<Statement
     ),
   ]);
   return {
-    fileName: head.file_name, uploadedAt: head.uploaded_at, uploadedBy: head.uploaded_by, upTo: head.up_to,
+    fileName: head.file_name, uploadedAt: head.uploaded_at, uploadedBy: head.uploaded_by, upTo: head.up_to, from: head.from_day,
     owes: open.reduce((t, o) => t + o.amount, 0), byStatus: open,
-    bills: new Map(bills.map((b) => [b.k, { booked: b.booked ?? 0, owes: b.owes, gstHeld: b.gst, status: b.status }])),
+    bills: new Map(bills.map((b) => [b.k, { booked: b.booked, owes: b.owes, gstHeld: b.gst, status: b.status }])),
   };
+}
+
+/**
+ * Whether the party has paid one of our bills, going by their statement only (not by the payments in Tally):
+ * - settled: in their file with nothing left open;
+ * - owes: in their file with an unpaid invoice or GST still held (`unpaid` is that amount);
+ * - missing: not in their file, or only GST / credit lines with no invoice: not paid as far as they're concerned
+ *   (`unpaid` is the whole bill);
+ * - before: made before their file starts, so it can't say.
+ */
+export type PaidByThem = "settled" | "owes" | "missing" | "before";
+export function paidByThem(st: Statement, b: { no: string; date: string; amount: number }): { state: PaidByThem; unpaid: number; line: StatementBill | null } {
+  const line = st.bills.get(billKey(b.no, b.date)) ?? null;
+  // not a sale (a bill of nil or less): nothing for them to pay
+  if (b.amount <= 0) return { state: "settled", unpaid: 0, line };
+  if (line && line.booked !== null) return Math.abs(line.owes) >= 0.005 ? { state: "owes", unpaid: line.owes, line } : { state: "settled", unpaid: 0, line };
+  if (st.from && b.date < st.from && !line) return { state: "before", unpaid: 0, line };
+  return { state: "missing", unpaid: b.amount, line };
 }
