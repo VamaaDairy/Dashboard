@@ -37,7 +37,7 @@ function BillBody({ b, no, date, labels }: { b: DraftBill; no?: string; date?: s
   const state = b.state ?? "";
   const buyer = b.buyer ?? { address: null, gstin: null, pincode: null };
   return (
-    <div className="space-y-6 pb-8 pt-3 text-[13px] text-foreground">
+    <div className="space-y-6 pb-8 pt-2 text-[13px] text-foreground md:pl-10">
       <dl className="grid gap-x-10 gap-y-1 md:grid-cols-3">
         <Field k="Invoice no." v={no ?? "Given when made"} />
         <Field k="Invoice date" v={date ? dmy(date) : "Given when made"} />
@@ -136,13 +136,14 @@ function BillBody({ b, no, date, labels }: { b: DraftBill; no?: string; date?: s
   );
 }
 
-/** A bill: its heading line, then the bill in full. */
+/** A bill's one line; click it to open the bill in full. */
 function Row({ no, name, gstin, state, route, note, total, struck, children }: {
   no?: string; name: string; gstin: string | null; state: string | null; route: string | null; note?: string; total: number; struck?: boolean; children: React.ReactNode;
 }) {
   return (
-    <article>
-      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-0.5 pt-6 text-[15px] text-foreground">
+    <details className="group">
+      <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-6 gap-y-0.5 py-2.5 text-[14px] text-foreground [&::-webkit-details-marker]:hidden">
+        <span className="w-4 select-none group-open:rotate-90">›</span>
         {no !== undefined ? <span className="w-36 font-mono text-[13px]">{no}</span> : null}
         <span className={cn("min-w-56 flex-1 font-medium", struck && "line-through")}>{name}</span>
         <span className="w-44 font-mono text-[12px]">{gstin ?? "No GSTIN"}</span>
@@ -150,9 +151,9 @@ function Row({ no, name, gstin, state, route, note, total, struck, children }: {
         <span className="w-32">{route ?? "No route"}</span>
         {note ? <span className="w-32">{note}</span> : null}
         <span className="w-28 text-right font-semibold tabular-nums">{inr2(total)}</span>
-      </div>
+      </summary>
       {children}
-    </article>
+    </details>
   );
 }
 
@@ -252,7 +253,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
             <Row key={b.id} no={b.voucher_no} name={b.party_name} gstin={b.data.buyer?.gstin ?? null} state={b.data.state} route={b.route_name}
               note={b.status === "cancelled" ? "Cancelled" : b.exported_at ? "Downloaded" : "Not downloaded"} total={Number(b.total)} struck={b.status === "cancelled"}>
               <BillBody b={b.data} no={b.voucher_no} date={b.voucher_date} labels={labels} />
-              <div className="-mt-4 flex flex-wrap items-center gap-4 pb-8 text-[13px]">
+              <div className="-mt-4 flex flex-wrap items-center gap-4 pb-8 text-[13px] md:pl-10">
                 <span>Made by {b.created_by}</span>
                 {canEdit && b.status === "issued" ? (
                   <form action={cancelBillAction}>
