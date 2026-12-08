@@ -16,7 +16,7 @@ export type TankPart = { tankId: string; litres: number };
  * `tankId` is empty). The collection is read from the saved copy rather than trusted
  * from the page, so the tank always gets the app's own litres, fat and SNF.
  * Moving it to another tank takes it out of the first one; both tanks' ledgers
- * are replayed, so a tank that would overfill refuses and nothing changes.
+ * are replayed (a tank may go past its capacity; only below zero refuses).
  */
 export async function assignCollectionToTank(date: string, ref: string, tankId: string): Promise<Result> {
   return assignCollectionToTanks(date, ref, tankId ? [{ tankId, litres: 0 }] : []);
