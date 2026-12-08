@@ -31,7 +31,7 @@ const WHY: Record<BillWise["loose"][number]["why"], string> = {
 };
 
 /** With their statement, a bill is paid or not by their file alone, not by the payments in Tally. */
-const THEIR_STATUS: Record<PaidByThem, string> = { settled: "Settled (Reliance)", owes: "Unpaid (Reliance)", missing: "Not in their statement", before: "Before their statement" };
+const THEIR_STATUS: Record<PaidByThem, string> = { settled: "Settled (Reliance)", owes: "Unpaid (Reliance)", missing: "Not in their statement", returned: "Not in their statement · CN for all of it", before: "Before their statement" };
 
 const matches = (b: BillRow, f: BillFilter, st: Statement | null) => {
   const s = billStatus(b);
@@ -39,7 +39,7 @@ const matches = (b: BillRow, f: BillFilter, st: Statement | null) => {
     const p = paidByThem(st, b);
     if (f === "notin") return p.state === "missing";
     if (f === "unpaid") return p.state === "owes" || p.state === "missing";
-    if (f === "settled") return p.state === "settled";
+    if (f === "settled") return p.state === "settled" || p.state === "returned";
     if (f === "gst") return (p.line?.gstHeld ?? 0) > 0.005;
   }
   if (f === "notin") return false;
@@ -138,7 +138,8 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
             note: `${of("owes").length + of("missing").length} bills, going by their statement only` },
           { label: "They owe on bills in their statement", value: total(unpaidOf(of("owes"))),
             note: `${of("owes").length} bills · ${st.byStatus.map((x) => `${x.status.replace(/_/g, " ").toLowerCase()} ${total(x.amount)}`).join(" · ")}` },
-          { label: "Our bills not in their statement", value: total(unpaidOf(of("missing"))), note: `${of("missing").length} bills, not paid as far as they're concerned` },
+          { label: "Our bills not in their statement", value: total(unpaidOf(of("missing"))),
+            note: `${of("missing").length} bills, less our CNs on them · ${of("returned").length} more fully returned by CN` },
           { label: "Settled as per Reliance", value: `${of("settled").length} bills`, note: total(of("settled").reduce((t, x) => t + x.b.amount, 0)) },
           { label: "Tally balance (our books)", value: total(data.closing), note: `Their statement: bills ${st.from ? day(st.from) : "?"} to ${st.upTo ? day(st.upTo) : "?"}` },
         ]} />
