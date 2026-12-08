@@ -37,7 +37,7 @@ function BillBody({ b, no, date, labels }: { b: DraftBill; no?: string; date?: s
   const state = b.state ?? "";
   const buyer = b.buyer ?? { address: null, gstin: null, pincode: null };
   return (
-    <div className="space-y-6 pb-8 pl-0 pt-2 text-[13px] text-foreground md:pl-6">
+    <div className="space-y-6 pb-8 pt-3 text-[13px] text-foreground">
       <dl className="grid gap-x-10 gap-y-1 md:grid-cols-3">
         <Field k="Invoice no." v={no ?? "Given when made"} />
         <Field k="Invoice date" v={date ? dmy(date) : "Given when made"} />
@@ -136,14 +136,13 @@ function BillBody({ b, no, date, labels }: { b: DraftBill; no?: string; date?: s
   );
 }
 
-/** A bill's one line, opening to the bill in full. */
-function Row({ open, no, name, gstin, state, route, note, total, struck, children }: {
-  open: boolean; no?: string; name: string; gstin: string | null; state: string | null; route: string | null; note?: string; total: number; struck?: boolean; children: React.ReactNode;
+/** A bill: its heading line, then the bill in full. */
+function Row({ no, name, gstin, state, route, note, total, struck, children }: {
+  no?: string; name: string; gstin: string | null; state: string | null; route: string | null; note?: string; total: number; struck?: boolean; children: React.ReactNode;
 }) {
   return (
-    <details open={open} className="group">
-      <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-6 gap-y-0.5 py-2.5 text-[14px] text-foreground [&::-webkit-details-marker]:hidden">
-        <span className="w-4 select-none group-open:rotate-90">›</span>
+    <article>
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-0.5 pt-6 text-[15px] text-foreground">
         {no !== undefined ? <span className="w-36 font-mono text-[13px]">{no}</span> : null}
         <span className={cn("min-w-56 flex-1 font-medium", struck && "line-through")}>{name}</span>
         <span className="w-44 font-mono text-[12px]">{gstin ?? "No GSTIN"}</span>
@@ -151,16 +150,15 @@ function Row({ open, no, name, gstin, state, route, note, total, struck, childre
         <span className="w-32">{route ?? "No route"}</span>
         {note ? <span className="w-32">{note}</span> : null}
         <span className="w-28 text-right font-semibold tabular-nums">{inr2(total)}</span>
-      </summary>
+      </div>
       {children}
-    </details>
+    </article>
   );
 }
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ date?: string; msg?: string; error?: string; open?: string }> }) {
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ date?: string; msg?: string; error?: string}> }) {
   const sp = await searchParams;
   const date = validDate(sp.date);
-  const open = sp.open === "1";
   const me = await userFromToken((await cookies()).get("session")?.value);
   const canEdit = !!me && atLeast(levelFor(me, "routeorders.billing"), "edit");
   // the office bills the day's loads the evening before delivery, as Tally's bills show
@@ -168,7 +166,6 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const [day, bills, next, labels] = await Promise.all([billingDay(date), billsOf(date), nextVoucherNo(billDate), productLabels()]);
   const live = bills.filter((b) => b.status === "issued");
   const readyTotal = day.ready.reduce((s, b) => s + b.total, 0);
-  const here = (o: boolean) => `/route-orders/billing?date=${date}${o ? "&open=1" : ""}`;
 
   return (
     <div className="flex flex-1 flex-col bg-background p-4 text-foreground md:p-8">
@@ -197,16 +194,13 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           </p>
         ) : null}
         {day.otherSupplierOrders ? <p className="text-[13px]">{day.otherSupplierOrders} order{day.otherSupplierOrders === 1 ? " is" : "s are"} supplied by a distributor, not the plant, so not billed here.</p> : null}
-        <p className="text-[13px]">
-          Click a bill to see it in full. <Link href={here(!open)} className="font-semibold underline">{open ? "Close every bill" : "Open every bill"}</Link>
-        </p>
 
         {day.blocked.length ? (
           <section>
             <h2 className="text-[16px] font-semibold">Held up</h2>
             <p className="mb-2 text-[13px]">Left out of the file until fixed, so the import doesn&apos;t stop on them. <Link href="/route-orders/masters" className="font-semibold underline">Fix in Customers & products</Link></p>
             {day.blocked.map((b) => (
-              <Row key={b.key} open={open} name={b.partyName} gstin={b.buyer.gstin} state={b.state} route={b.routeName} total={b.total}>
+              <Row key={b.key} name={b.partyName} gstin={b.buyer.gstin} state={b.state} route={b.routeName} total={b.total}>
                 <BillBody b={b} labels={labels} />
               </Row>
             ))}
@@ -219,7 +213,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           {day.ready.length ? (
             <>
               {day.ready.map((b) => (
-                <Row key={b.key} open={open} name={`${b.partyName}${b.part ? ` (${b.part === "MILK" ? "Milk" : "Other"})` : ""}`} gstin={b.buyer.gstin} state={b.state} route={b.routeName}
+                <Row key={b.key} name={`${b.partyName}${b.part ? ` (${b.part === "MILK" ? "Milk" : "Other"})` : ""}`} gstin={b.buyer.gstin} state={b.state} route={b.routeName}
                   note={b.warnings.length ? "Check" : undefined} total={b.total}>
                   <BillBody b={b} labels={labels} />
                 </Row>
@@ -248,10 +242,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           </div>
           <p className="mb-2 text-[13px]">One file for the whole day: in Tally, Gateway of Tally &gt; Import &gt; Transactions, and pick it once.</p>
           {bills.length ? bills.map((b) => (
-            <Row key={b.id} open={open} no={b.voucher_no} name={b.party_name} gstin={b.data.buyer?.gstin ?? null} state={b.data.state} route={b.route_name}
+            <Row key={b.id} no={b.voucher_no} name={b.party_name} gstin={b.data.buyer?.gstin ?? null} state={b.data.state} route={b.route_name}
               note={b.status === "cancelled" ? "Cancelled" : b.exported_at ? "Downloaded" : "Not downloaded"} total={Number(b.total)} struck={b.status === "cancelled"}>
               <BillBody b={b.data} no={b.voucher_no} date={b.voucher_date} labels={labels} />
-              <div className="flex flex-wrap items-center gap-4 pb-8 text-[13px] md:pl-6">
+              <div className="-mt-4 flex flex-wrap items-center gap-4 pb-8 text-[13px]">
                 <span>Made by {b.created_by}</span>
                 {canEdit && b.status === "issued" ? (
                   <form action={cancelBillAction}>
