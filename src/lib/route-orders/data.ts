@@ -2,6 +2,7 @@ import "server-only";
 import { one, query, tx } from "@/lib/db";
 import { packOf } from "@/lib/distributor/packs";
 import { balanced, buildDrafts, onPrimaryBatch, type Bill, type BillInputLine, type BillParty, type BillProduct, type DraftBill } from "./calc";
+import { groupChain, namesUsed, type LedgerMaster, type MasterSet } from "./tally-masters";
 
 export const CHANNELS = ["GT", "MFS", "Institutional", "ATP", "Bulk", "Online", "Other"] as const;
 
@@ -324,6 +325,39 @@ export async function cancelBill(id: number, who: string): Promise<{ error: stri
 export async function billsForExport(date: string): Promise<Bill[]> {
   const rows = await query<{ data: Bill }>(`update route_order_bill set exported_at = now() where order_date = $1 and status = 'issued' returning data`, [date]);
   return rows.map((r) => r.data).sort((a, b) => a.voucherNo.localeCompare(b.voucherNo, undefined, { numeric: true }));
+}
+
+/** The masters the day's live bills name, as our copy of Tally has them (for the masters import file; not marked downloaded). */
+export async function mastersForDay(date: string): Promise<MasterSet | null> {
+  const rows = await query<{ data: Bill }>(`select data from route_order_bill where order_date = $1 and status = 'issued'`, [date]);
+  if (!rows.length) return null;
+  const used = namesUsed(rows.map((r) => r.data));
+  const ledgerNames = [...used.parties, ...used.sales, ...used.taxes, ...(used.roundoff ? ["Roundoff"] : [])];
+  const [ledgers, groups, items] = await Promise.all([
+    query<{ name: string; parent: string | null; mailing_name: string | null; address: string | null; state: string | null; pincode: string | null;
+            country: string | null; gstin: string | null; gst_type: string | null; pan: string | null }>(
+      `select name, parent, mailing_name, address, state, pincode, country, gstin, gst_type, pan from tally_ledger where lower(name) = any($1::text[])`,
+      [ledgerNames.map((n) => n.toLowerCase())],
+    ),
+    query<{ name: string; parent: string | null }>(`select name, parent from tally_group`),
+    query<{ name: string; parent: string | null }>(`select name, parent from tally_name where kind = 'item' and lower(name) = any($1::text[])`,
+      [[...used.items.keys()].map((n) => n.toLowerCase())]),
+  ]);
+  const byName = new Map(ledgers.map((l) => [l.name.toLowerCase(), l]));
+  const master = (name: string): LedgerMaster => {
+    const l = byName.get(name.toLowerCase());
+    return { name, parent: l?.parent ?? null, mailingName: l?.mailing_name ?? null, address: l?.address ?? null, state: l?.state ?? null,
+      pincode: l?.pincode ?? null, country: l?.country ?? null, gstin: l?.gstin ?? null, gstType: l?.gst_type ?? null, pan: l?.pan ?? null };
+  };
+  const parties = used.parties.map(master), taxes = used.taxes.map(master);
+  const others = [...used.sales, ...(used.roundoff ? ["Roundoff"] : [])].map(master);
+  const parentOf = new Map(groups.map((g) => [g.name, g.parent]));
+  const unitOf = new Map(items.map((i) => [i.name.toLowerCase(), i.parent]));
+  const itemList = [...used.items].map(([name, unit]) => ({ name, unit: unitOf.get(name.toLowerCase()) || unit }));
+  return {
+    groups: groupChain([...parties, ...others, ...taxes].map((l) => l.parent), parentOf),
+    parties, others, taxes, items: itemList, units: [...new Set(itemList.map((i) => i.unit))],
+  };
 }
 
 // ---------------------------------------------------------------- customers and products

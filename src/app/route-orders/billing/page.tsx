@@ -246,9 +246,15 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         {view === "made" ? <section>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <h2 className="text-[16px] font-semibold">Already made</h2>
-            {live.length ? <a href={`/route-orders/billing/xml?date=${date}`} className={cn(buttonVariants(), BLACK)}><Download className="size-4" /> Download Tally XML</a> : null}
+            {live.length ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <a href={`/route-orders/billing/masters-xml?date=${date}`} className={cn(buttonVariants({ variant: "outline" }), "text-foreground")}><Download className="size-4" /> Masters XML</a>
+                <a href={`/route-orders/billing/xml?date=${date}`} className={cn(buttonVariants(), BLACK)}><Download className="size-4" /> Download Tally XML</a>
+              </div>
+            ) : null}
           </div>
           <p className="mb-2 text-[13px]">One file for the whole day: in Tally, Gateway of Tally &gt; Import &gt; Transactions, and pick it once.</p>
+          {live.length ? <p className="mb-2 text-[13px]">Importing into a company that doesn&apos;t have these parties and items yet (a test company)? Import the Masters XML first: Gateway of Tally &gt; Import &gt; Masters, with &quot;Ignore duplicates&quot;. It has every ledger, group, stock item and unit these bills use, as in the main company.</p> : null}
           {bills.length ? bills.map((b) => (
             <Row key={b.id} no={b.voucher_no} name={b.party_name} gstin={b.data.buyer?.gstin ?? null} state={b.data.state} route={b.route_name}
               note={b.status === "cancelled" ? "Cancelled" : b.exported_at ? "Downloaded" : "Not downloaded"} total={Number(b.total)} struck={b.status === "cancelled"}>
