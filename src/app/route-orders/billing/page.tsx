@@ -156,7 +156,7 @@ function Row({ no, name, gstin, state, route, note, total, struck, children }: {
   );
 }
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ date?: string; msg?: string; error?: string}> }) {
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ date?: string; msg?: string; error?: string; view?: string }> }) {
   const sp = await searchParams;
   const date = validDate(sp.date);
   const me = await userFromToken((await cookies()).get("session")?.value);
@@ -165,7 +165,12 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const billDate = addDays(date, -1);
   const [day, bills, next, labels] = await Promise.all([billingDay(date), billsOf(date), nextVoucherNo(billDate), productLabels()]);
   const live = bills.filter((b) => b.status === "issued");
-  const readyTotal = day.ready.reduce((s, b) => s + b.total, 0);
+  // two sections: the bills still to make (and those held up), and the ones already made
+  const view = sp.view === "made" || sp.view === "ready" ? sp.view : day.ready.length || day.blocked.length || !bills.length ? "ready" : "made";
+  const tabs = [
+    { key: "ready", label: "Ready to make", n: day.ready.length + day.blocked.length },
+    { key: "made", label: "Already made", n: live.length },
+  ] as const;
 
   return (
     <div className="flex flex-1 flex-col bg-background p-4 text-foreground md:p-8">
@@ -179,23 +184,25 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
             </label>
             <Button type="submit" className={BLACK}>Show</Button>
           </form>
-          <dl className="flex flex-wrap gap-x-10 gap-y-2 text-[13px]">
-            {([["Ready to make", `${day.ready.length} · ${inr2(readyTotal)}`], ["Held up", String(day.blocked.length)], ["Not fixed by MIS yet", String(day.notFixedOrders)],
-              ["Invoices made", `${live.length} · ${inr2(live.reduce((s, b) => s + Number(b.total), 0))}`]] as const).map(([k, v]) => (
-              <div key={k}><dt>{k}</dt><dd className="text-[18px] font-semibold tabular-nums">{v}</dd></div>
-            ))}
-          </dl>
         </div>
 
-        {sp.msg || sp.error ? <p className="text-[14px] font-semibold">{sp.msg ?? sp.error}</p> : null}
+        <nav className="flex flex-wrap gap-x-12 gap-y-3">
+          {tabs.map((t) => (
+            <Link key={t.key} href={`/route-orders/billing?date=${date}&view=${t.key}`} aria-current={view === t.key ? "page" : undefined}
+              className={cn("text-foreground", view === t.key ? "underline decoration-2 underline-offset-8" : "opacity-60 hover:opacity-100")}>
+              <span className="text-[16px] font-semibold">{t.label} <span className="tabular-nums">{t.n}</span></span>
+            </Link>
+          ))}
+        </nav>
+
+        {sp.error ? <p className="text-[14px] font-semibold">{sp.error}</p> : null}
         {day.notFixedOrders ? (
           <p className="text-[14px]">
             {day.notFixedOrders} order{day.notFixedOrders === 1 ? " is" : "s are"} for this day but not sent to Logistics yet. <Link href={`/route-orders?date=${date}`} className="font-semibold underline">Send them from the route sheet</Link> to bill them.
           </p>
         ) : null}
-        {day.otherSupplierOrders ? <p className="text-[13px]">{day.otherSupplierOrders} order{day.otherSupplierOrders === 1 ? " is" : "s are"} supplied by a distributor, not the plant, so not billed here.</p> : null}
 
-        {day.blocked.length ? (
+        {view === "ready" && day.blocked.length ? (
           <section>
             <h2 className="text-[16px] font-semibold">Held up</h2>
             <p className="mb-2 text-[13px]">Left out of the file until fixed, so the import doesn&apos;t stop on them. <Link href="/route-orders/masters" className="font-semibold underline">Fix in Customers & products</Link></p>
@@ -207,7 +214,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           </section>
         ) : null}
 
-        <section>
+        {view === "ready" ? <section>
           <h2 className="text-[16px] font-semibold">Ready to make</h2>
           <p className="mb-2 text-[13px]">{day.ready.length} bill{day.ready.length === 1 ? "" : "s"}. Rates are the ones on the orders. Every line goes on Primary Batch for now.</p>
           {day.ready.length ? (
@@ -233,11 +240,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               ) : null}
             </>
           ) : <p className="py-4 text-[14px]">No fixed orders waiting to be billed for this date.</p>}
-        </section>
+        </section> : null}
 
-        <section>
+        {view === "made" ? <section>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="text-[16px] font-semibold">Invoices made</h2>
+            <h2 className="text-[16px] font-semibold">Already made</h2>
             {live.length ? <a href={`/route-orders/billing/xml?date=${date}`} className={cn(buttonVariants(), BLACK)}><Download className="size-4" /> Download Tally XML</a> : null}
           </div>
           <p className="mb-2 text-[13px]">One file for the whole day: in Tally, Gateway of Tally &gt; Import &gt; Transactions, and pick it once.</p>
@@ -257,7 +264,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               </div>
             </Row>
           )) : <p className="py-4 text-[14px]">No invoices made for this date.</p>}
-        </section>
+        </section> : null}
       </div>
     </div>
   );
