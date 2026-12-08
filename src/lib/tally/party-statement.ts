@@ -182,9 +182,9 @@ export async function loadStatement(tallyName: string | null): Promise<Statement
  * Whether the party has paid one of our bills, going by their statement only (not by the payments in Tally):
  * - settled: in their file with nothing left open;
  * - owes: in their file with an unpaid invoice or GST still held (`unpaid` is that amount);
- * - missing: not in their file, or only GST / credit lines with no invoice: not paid as far as they're concerned
- *   (`unpaid` is the bill less the sales returns / CNs we made against it);
- * - returned: not in their file, but our sales returns / CNs cover the whole bill: nothing for them to pay;
+ * - missing: not in their file, or only GST / credit lines with no invoice. Not counted as unpaid: their statement is
+ *   all they owe (most such bills were paid under another number or returned by CN);
+ * - returned: not in their file, and our sales returns / CNs cover the whole bill;
  * - before: made before their file starts, so it can't say.
  */
 export type PaidByThem = "settled" | "owes" | "missing" | "returned" | "before";
@@ -195,5 +195,5 @@ export function paidByThem(st: Statement, b: { no: string; date: string; amount:
   if (line && line.booked !== null) return Math.abs(line.owes) >= 0.005 ? { state: "owes", unpaid: line.owes, line } : { state: "settled", unpaid: 0, line };
   if (st.from && b.date < st.from && !line) return { state: "before", unpaid: 0, line };
   const left = Math.round((b.amount - b.cn) * 100) / 100;
-  return left < 1 ? { state: "returned", unpaid: 0, line } : { state: "missing", unpaid: left, line };
+  return { state: left < 1 ? "returned" : "missing", unpaid: 0, line };
 }
