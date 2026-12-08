@@ -38,7 +38,7 @@ const matches = (b: BillRow, f: BillFilter, st: Statement | null) => {
   if (st) {
     const p = paidByThem(st, b);
     if (f === "notin") return p.state === "missing";
-    if (f === "unpaid") return p.state === "owes" || p.state === "missing";
+    if (f === "unpaid") return p.state === "owes";
     if (f === "settled") return p.state === "settled" || p.state === "returned";
     if (f === "gst") return (p.line?.gstHeld ?? 0) > 0.005;
   }
@@ -77,7 +77,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
   // the current ledger also keeps older bills still open, as Tally's pending bills do
   const stillOpen = (b: BillRow) => {
     const p = theirs(b);
-    return p ? p.state === "owes" || p.state === "missing" : Math.abs(b.outstanding) >= 1 || Math.abs(b.gst) >= 1;
+    return p ? p.state === "owes" : Math.abs(b.outstanding) >= 1 || Math.abs(b.gst) >= 1;
   };
   const billIn = (b: BillRow) => inPeriod(b.date) || (!from && !to && stillOpen(b));
   const period = data.bills.filter((b) => billIn(b) && (!q || b.no.toLowerCase().includes(q)));
@@ -115,7 +115,6 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
   // going by their statement alone: what they owe on bills in it, and our bills not in it at all
   const judged = st ? data.bills.filter((b) => b.amount > 0).map((b) => ({ b, p: paidByThem(st, b) })) : [];
   const of = (k: PaidByThem) => judged.filter((x) => x.p.state === k);
-  const unpaidOf = (l: typeof judged) => l.reduce((t, x) => t + x.p.unpaid, 0);
   const theirSum = (k: "booked" | "unpaid") => rows.reduce((t, b) => {
     const p = theirs(b);
     return t + (k === "booked" ? p?.line?.booked ?? 0 : p?.unpaid ?? 0);
@@ -134,12 +133,10 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
 
       {st ? (
         <Stats items={[
-          { label: "Unpaid as per Reliance", value: total(unpaidOf(of("owes")) + unpaidOf(of("missing"))),
-            note: `${of("owes").length + of("missing").length} bills, going by their statement only` },
-          { label: "They owe on bills in their statement", value: total(unpaidOf(of("owes"))),
+          { label: "Unpaid as per Reliance", value: total(st.owes),
             note: `${of("owes").length} bills · ${st.byStatus.map((x) => `${x.status.replace(/_/g, " ").toLowerCase()} ${total(x.amount)}`).join(" · ")}` },
-          { label: "Our bills not in their statement", value: total(unpaidOf(of("missing"))),
-            note: `${of("missing").length} bills, less our CNs on them · ${of("returned").length} more fully returned by CN` },
+          { label: "Our bills not in their statement", value: `${of("missing").length + of("returned").length} bills`,
+            note: `not counted as unpaid · ${of("returned").length} fully returned by CN` },
           { label: "Settled as per Reliance", value: `${of("settled").length} bills`, note: total(of("settled").reduce((t, x) => t + x.b.amount, 0)) },
           { label: "Tally balance (our books)", value: total(data.closing), note: `Their statement: bills ${st.from ? day(st.from) : "?"} to ${st.upTo ? day(st.upTo) : "?"}` },
         ]} />
