@@ -3,7 +3,7 @@ import { Card, Empty, Stats, Table, day, td, tdNum } from "@/components/profile/
 import { billStatus, type BillRow, type BillStatus, type BillWise, type Column } from "@/lib/tally/bill-wise";
 import { ledgerTag } from "@/lib/tally/ledger-family";
 import { VoucherSheet } from "@/components/profile/VoucherSheet";
-import { billKey, type Statement } from "@/lib/tally/party-statement";
+import { paidByThem, type PaidByThem, type Statement } from "@/lib/tally/party-statement";
 import { cn } from "@/lib/utils";
 
 const money = (n: number) => (Math.abs(n) < 0.005 ? "" : n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -30,9 +30,19 @@ const WHY: Record<BillWise["loose"][number]["why"], string> = {
   repeat: "Same bill no. twice on this date: counted once on the bill",
 };
 
+/** With their statement, a bill is paid or not by their file alone, not by the payments in Tally. */
+const THEIR_STATUS: Record<PaidByThem, string> = { settled: "Settled (Reliance)", owes: "Unpaid (Reliance)", missing: "Not in their statement", before: "Before their statement" };
+
 const matches = (b: BillRow, f: BillFilter, st: Statement | null) => {
   const s = billStatus(b);
-  if (f === "notin") return !!st && !st.bills.has(billKey(b.no, b.date));
+  if (st) {
+    const p = paidByThem(st, b);
+    if (f === "notin") return p.state === "missing";
+    if (f === "unpaid") return p.state === "owes" || p.state === "missing";
+    if (f === "settled") return p.state === "settled";
+    if (f === "gst") return (p.line?.gstHeld ?? 0) > 0.005;
+  }
+  if (f === "notin") return false;
   if (f === "disputed") return s === "short" || s === "over";
   if (f === "unpaid") return s === "unpaid";
   if (f === "gst") return b.gst > 0.005;
@@ -56,7 +66,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
   upload?: React.ReactNode;
 }) {
   const st = statement;
-  const theirs = (b: BillRow) => st?.bills.get(billKey(b.no, b.date)) ?? null;
+  const theirs = (b: BillRow) => (st ? paidByThem(st, b) : null);
   // the newest ledger's first bill: where the period starts unless another is picked
   const starts = new Map<string, string>();
   for (const b of data.bills) if (!starts.has(b.ledger) || b.date < starts.get(b.ledger)!) starts.set(b.ledger, b.date);
@@ -65,7 +75,10 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
   const inPeriod = (d: string) => (!fromDay || d >= fromDay) && (!to || d <= to);
   const q = find.trim().toLowerCase();
   // the current ledger also keeps older bills still open, as Tally's pending bills do
-  const stillOpen = (b: BillRow) => Math.abs(b.outstanding) >= 1 || Math.abs(b.gst) >= 1;
+  const stillOpen = (b: BillRow) => {
+    const p = theirs(b);
+    return p ? p.state === "owes" || p.state === "missing" : Math.abs(b.outstanding) >= 1 || Math.abs(b.gst) >= 1;
+  };
   const billIn = (b: BillRow) => inPeriod(b.date) || (!from && !to && stillOpen(b));
   const period = data.bills.filter((b) => billIn(b) && (!q || b.no.toLowerCase().includes(q)));
   const rows = period.filter((b) => matches(b, filter, st));
@@ -96,13 +109,17 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
   );
 
   const head = ["Date", "Ledger", "Bill no.", "Particulars", "Bill amt", "Payment received", "Paid on", "CN amt", "CN on", "TDS amt", "TDS on", "GST held", "GST on",
-    ...(anyOther ? ["Other"] : []), "Outstanding", ...(st ? ["Reliance booked", "Reliance owes"] : []), "Status"];
+    ...(anyOther ? ["Other"] : []), "Outstanding", ...(st ? ["Reliance booked", "Unpaid as per Reliance"] : []), "Status"];
   const lastNum = anyOther ? 14 : 13;
   const numCols = [4, 5, 7, 9, 11, ...(anyOther ? [13] : []), lastNum, ...(st ? [lastNum + 1, lastNum + 2] : [])];
-  // what their statement says: what they owe, and our bills they haven't booked yet (made after its last entry)
-  const after = st?.upTo ? data.bills.filter((b) => b.date > st.upTo! && !st.bills.has(billKey(b.no, b.date))) : [];
-  const afterDue = after.reduce((t, b) => t + b.outstanding + b.gst, 0);
-  const theirSum = (k: "booked" | "owes") => rows.reduce((t, b) => t + (theirs(b)?.[k] ?? 0), 0);
+  // going by their statement alone: what they owe on bills in it, and our bills not in it at all
+  const judged = st ? data.bills.filter((b) => b.amount > 0).map((b) => ({ b, p: paidByThem(st, b) })) : [];
+  const of = (k: PaidByThem) => judged.filter((x) => x.p.state === k);
+  const unpaidOf = (l: typeof judged) => l.reduce((t, x) => t + x.p.unpaid, 0);
+  const theirSum = (k: "booked" | "unpaid") => rows.reduce((t, b) => {
+    const p = theirs(b);
+    return t + (k === "booked" ? p?.line?.booked ?? 0 : p?.unpaid ?? 0);
+  }, 0);
   const dateCell = (d: string | null) => <td className={`${td} whitespace-nowrap text-foreground/70`}>{d ? day(d) : ""}</td>;
 
   const body = (
@@ -117,10 +134,13 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
 
       {st ? (
         <Stats items={[
-          { label: `Reliance says they owe (bills booked to ${st.upTo ? day(st.upTo) : "?"})`, value: total(st.owes),
-            note: st.byStatus.map((x) => `${x.status.replace(/_/g, " ").toLowerCase()} ${total(x.amount)}`).join(" · ") },
-          { label: "Our bills after their statement", value: total(afterDue), note: `${after.length} bill${after.length === 1 ? "" : "s"} they haven't booked yet` },
-          { label: "Outstanding should be", value: total(st.owes + afterDue), note: `Tally balance ${total(data.closing)}` },
+          { label: "Unpaid as per Reliance", value: total(unpaidOf(of("owes")) + unpaidOf(of("missing"))),
+            note: `${of("owes").length + of("missing").length} bills, going by their statement only` },
+          { label: "They owe on bills in their statement", value: total(unpaidOf(of("owes"))),
+            note: `${of("owes").length} bills · ${st.byStatus.map((x) => `${x.status.replace(/_/g, " ").toLowerCase()} ${total(x.amount)}`).join(" · ")}` },
+          { label: "Our bills not in their statement", value: total(unpaidOf(of("missing"))), note: `${of("missing").length} bills, not paid as far as they're concerned` },
+          { label: "Settled as per Reliance", value: `${of("settled").length} bills`, note: total(of("settled").reduce((t, x) => t + x.b.amount, 0)) },
+          { label: "Tally balance (our books)", value: total(data.closing), note: `Their statement: bills ${st.from ? day(st.from) : "?"} to ${st.upTo ? day(st.upTo) : "?"}` },
         ]} />
       ) : null}
       {upload}
@@ -151,7 +171,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
               const k = keyOf(b);
               const isOpen = open === k;
               return (
-                <BillLines key={k} b={b} open={isOpen} anyOther={anyOther} cols={head.length} stmt={st ? theirs(b) ?? "none" : null}
+                <BillLines key={k} b={b} open={isOpen} anyOther={anyOther} cols={head.length} stmt={theirs(b)}
                   href={keep({ b: isOpen ? null : k })} dateCell={dateCell} />
               );
             })}
@@ -164,7 +184,7 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
               <td className={tdNum}>{money(sum(rows, "gst"))}</td><td className={td} />
               {anyOther ? <td className={tdNum}>{money(sum(rows, "other"))}</td> : null}
               <td className={tdNum}>{money(sum(rows, "outstanding"))}</td>
-              {st ? <><td className={tdNum}>{money(theirSum("booked"))}</td><td className={tdNum}>{money(theirSum("owes"))}</td></> : null}
+              {st ? <><td className={tdNum}>{money(theirSum("booked"))}</td><td className={tdNum}>{money(theirSum("unpaid"))}</td></> : null}
               <td className={td} />
             </tr>
           </Table>
@@ -217,8 +237,8 @@ export function BillWisePayments({ data, base, filter, from, to, find, open, ful
 
 function BillLines({ b, open, anyOther, cols, href, dateCell, stmt }: {
   b: BillRow; open: boolean; anyOther: boolean; cols: number; href: string; dateCell: (d: string | null) => React.ReactNode;
-  /** their statement's line for the bill; "none" when it isn't in it, null when there is no statement */
-  stmt: { booked: number; owes: number; gstHeld: number; status: string | null } | "none" | null;
+  /** what their statement says about the bill; null when there is no statement */
+  stmt: ReturnType<typeof paidByThem> | null;
 }) {
   return (
     <>
@@ -236,16 +256,16 @@ function BillLines({ b, open, anyOther, cols, href, dateCell, stmt }: {
         <td className={tdNum}>{money(b.gst)}</td>{dateCell(b.dates.gst)}
         {anyOther ? <td className={tdNum}>{money(b.other)}</td> : null}
         <td className={tdNum}>{money(b.outstanding) || "0.00"}</td>
-        {stmt === "none" ? <td className={`${td} whitespace-nowrap text-right text-foreground/70`} colSpan={2}>Not in their statement</td>
-          : stmt ? (
-            <>
-              <td className={tdNum}>{money(stmt.booked)}</td>
-              <td className={tdNum} title={stmt.gstHeld ? `of which GST held ${money(stmt.gstHeld)}` : undefined}>
-                {money(stmt.owes) || "0.00"}{stmt.status ? <span className="block text-[11px] text-foreground/70">{stmt.status.replace(/_/g, " ").toLowerCase()}</span> : null}
-              </td>
-            </>
-          ) : null}
-        <td className={`${td} whitespace-nowrap text-foreground/70`}>{STATUS[billStatus(b)]}{b.unsure ? " · check in Tally" : ""}</td>
+        {stmt ? (
+          <>
+            <td className={tdNum}>{stmt.line?.booked != null ? money(stmt.line.booked) : ""}</td>
+            <td className={tdNum} title={stmt.line?.gstHeld ? `of which GST held ${money(stmt.line.gstHeld)}` : undefined}>
+              {stmt.state === "before" ? "" : money(stmt.unpaid) || "0.00"}
+              {stmt.line?.status ? <span className="block text-[11px] text-foreground/70">{stmt.line.status.replace(/_/g, " ").toLowerCase()}</span> : null}
+            </td>
+          </>
+        ) : null}
+        <td className={`${td} whitespace-nowrap text-foreground/70`}>{stmt ? THEIR_STATUS[stmt.state] : STATUS[billStatus(b)]}{b.unsure ? " · check in Tally" : ""}</td>
       </tr>
       {open ? (
         <tr className="bg-muted/40">
