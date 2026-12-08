@@ -65,8 +65,6 @@ function TakeOutBody({
 
   // the receiving tank after the move: its milk and this milk, weighted by litres
   const target = tanks.find((t) => t.tank_id === into) ?? null;
-  const space = target?.capacity_litre ? Number(target.capacity_litre) - Number(target.close_litre) : null;
-  const overfill = Boolean(target) && entered && space !== null && qty > space + 0.005;
   const blend = (a: number | null, b: number | null) => {
     if (!target || !entered) return null;
     const l = Number(target.close_litre) + qty;
@@ -74,7 +72,7 @@ function TakeOutBody({
   };
 
   function submit() {
-    if (!entered || tooMuch || overfill) return;
+    if (!entered || tooMuch) return;
     if (into) {
       start(async () => {
         const res = await transferMilk(date, tank.tank_id, into, String(qty), notes);
@@ -154,9 +152,6 @@ function TakeOutBody({
           {tooMuch ? (
             <p className="mt-1 text-[12px] font-semibold text-destructive">Only {formatNumber(have, 1)} L is in {tank.name}.</p>
           ) : null}
-          {overfill ? (
-            <p className="mt-1 text-[12px] font-semibold text-destructive">{target!.name} only has room for {formatNumber(space ?? 0, 0)} L.</p>
-          ) : null}
         </div>
 
         <div>
@@ -210,7 +205,7 @@ function TakeOutBody({
         <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
         <Button
           type="submit"
-          disabled={!entered || tooMuch || overfill || pending}
+          disabled={!entered || tooMuch || pending}
           className="bg-foreground text-background hover:bg-foreground/85"
         >
           {pending ? "Saving…" : into ? (entered && !tooMuch ? `Move ${formatNumber(qty, 1)} L` : "Move") : entered && !tooMuch ? `Take out ${formatNumber(qty, 1)} L` : "Take out"}

@@ -318,7 +318,7 @@ export async function saveProductionDay(date: string, rows: DayRow[]): Promise<R
         }
       }
 
-      for (const tankId of touched) await recomputeTank(client, tankId, new Set(), true);
+      for (const tankId of touched) await recomputeTank(client, tankId);
       await syncBatchMilk(client, batchIds);
     });
     await syncMilkProcessed(scenario, [date]);

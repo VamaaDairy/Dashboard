@@ -55,14 +55,12 @@ function apply(balance: Balance, m: MovementRow): Balance {
  * so a backdated entry is folded in correctly rather than just appended.
  *
  * Throws (the caller should roll back) if any day would end with the tank
- * negative - milk that was never recorded as coming in cannot leave it - or
- * past its capacity, when one is set. Only the day's closing balance counts:
+ * negative - milk that was never recorded as coming in cannot leave it. A tank
+ * may hold more than its capacity: that is not checked. Only the day's closing balance counts:
  * within a day the entries replay in the order they were typed, which is not
  * when the milk really came and went (a production draw saved again lands
  * after the evening collection), so a check after every entry would refuse
- * days that were fine. `skipCapacity` waives the capacity check: a production
- * entry taking milk out must save even if the ledger already overshoots the
- * tank on some earlier day.
+ * days that were fine.
  *
  * Milk moved on to another tank carries this tank's blend: each transfer
  * 'in' is updated to what its 'out' left at and the receiving tank is
@@ -72,12 +70,9 @@ export async function recomputeTank(
   client: PoolClient,
   tankId: string,
   seen: Set<string> = new Set(),
-  skipCapacity = false,
 ): Promise<void> {
   seen.add(tankId);
-  const tank = await client.query<{ capacity_litre: number | null; name: string }>(
-    `select capacity_litre, name from tank where id = $1`, [tankId]);
-  const capacity = tank.rows[0]?.capacity_litre ?? null;
+  const tank = await client.query<{ name: string }>(`select name from tank where id = $1`, [tankId]);
 
   const { rows } = await client.query<MovementRow & { movement_date: string }>(
     `select id, to_char(movement_date, 'YYYY-MM-DD') as movement_date,
@@ -101,13 +96,6 @@ export async function recomputeTank(
       throw new Error(
         `This would take ${tank.rows[0]?.name ?? "the tank"} below zero on ${m.movement_date}: ` +
           `${opening.toFixed(1)} L at the start of the day and more taken out than came in, ending at ${balance.qty_litre.toFixed(1)} L.`,
-      );
-    }
-    if (!skipCapacity && dayEnds && capacity !== null && balance.qty_litre > Number(capacity) + 0.005) {
-      throw new Error(
-        `This would overfill ${tank.rows[0]?.name ?? "the tank"} on ${m.movement_date}: ` +
-          `the day would end with ${balance.qty_litre.toFixed(1)} L in a ${Number(capacity).toFixed(0)} L tank ` +
-          `(${opening.toFixed(1)} L at the start of the day).`,
       );
     }
 
@@ -143,14 +131,14 @@ export async function recomputeTank(
     [tankId],
   );
   for (const t of new Set(moved.rows.map((r) => r.tank_id))) {
-    if (!seen.has(t)) await recomputeTank(client, t, seen, skipCapacity);
+    if (!seen.has(t)) await recomputeTank(client, t, seen);
   }
 
   // a backdated change shifts the blend later draws left at, so batches fed from this tank follow
   const fed = await client.query<{ id: string }>(
     `select distinct bulk_batch_id as id from tank_movement where tank_id = $1 and bulk_batch_id is not null`, [tankId]);
   const batchIds = fed.rows.map((r) => r.id);
-  await syncBatchReturns(client, batchIds, seen, skipCapacity);
+  await syncBatchReturns(client, batchIds, seen);
   await syncBatchMilk(client, batchIds);
 }
 
@@ -160,7 +148,7 @@ export async function recomputeTank(
  * 'in' to that and replays the tank it went to (a tank already being
  * replayed is replayed again, once - the second pass finds nothing to change).
  */
-async function syncBatchReturns(client: PoolClient, batchIds: string[], seen: Set<string>, skipCapacity: boolean): Promise<void> {
+async function syncBatchReturns(client: PoolClient, batchIds: string[], seen: Set<string>): Promise<void> {
   if (!batchIds.length) return;
   const changed = await client.query<{ tank_id: string }>(
     `update tank_movement i
@@ -180,7 +168,7 @@ async function syncBatchReturns(client: PoolClient, batchIds: string[], seen: Se
     [batchIds],
   );
   for (const t of new Set(changed.rows.map((r) => r.tank_id))) {
-    await recomputeTank(client, t, seen.has(t) ? new Set() : seen, skipCapacity);
+    await recomputeTank(client, t, seen.has(t) ? new Set() : seen);
   }
 }
 

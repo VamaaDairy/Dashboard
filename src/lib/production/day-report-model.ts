@@ -144,9 +144,6 @@ export function buildDayReport(d: DayReportData) {
   if (gap > 0.5) checks.push({ lead: "Milk in:", text: `${litre(gap)} L of the ${litre(collected)} L collected has no tank chosen, so it is not in any tank's stock.` });
   for (const t of tanks) {
     const cl = t.closing ?? 0;
-    if (t.capacity && cl > t.capacity + 0.5) {
-      checks.push({ lead: t.tank, text: `closed at ${litre(cl)} L, above its ${num(t.capacity)} L capacity (${((cl / t.capacity) * 100).toFixed(0)}% full).` });
-    }
     if (cl < -0.5) checks.push({ lead: t.tank, text: `closed below zero (${litre(cl)} L).` });
   }
   for (const b of d.batches) {
