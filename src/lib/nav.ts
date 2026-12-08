@@ -457,6 +457,8 @@ const WORKING: NavSection[] = [
         items: [
           outstandings,
           pod,
+          // the same page as Delivery -> Route orders -> Sales invoices: the day's fixed orders as invoices, one Tally XML
+          { href: "/route-orders/billing", key: "routeorders.billing", label: "Sales invoices", icon: ReceiptText },
           { ...creditNotes, children: [{ href: "/credit-note", key: "creditnote", label: "All sales returns", exact: true }, dashLeaf(dash.creditNotes)] },
           { ...cnManagement, children: [...cnManagement.children!, dashLeaf(dash.cn)] },
         ],
