@@ -20,6 +20,8 @@ import { cn } from "@/lib/utils";
 import { VoucherSheet } from "@/components/profile/VoucherSheet";
 import { BILL_FILTERS, BillWisePayments, type BillFilter } from "@/components/profile/BillWise";
 import { hasBillWise, loadBillWise } from "@/lib/tally/bill-wise";
+import { loadStatement, takesStatement } from "@/lib/tally/party-statement";
+import { uploadStatementAction } from "./statement-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +35,7 @@ type Tab = (typeof TABS)[number];
  * header and key numbers, then activity in tabs (overview, orders and money, network, accounts and records,
  * history) beside a column with their contact, business and sales details.
  */
-export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string; v?: string; bw?: string; from?: string; to?: string; q?: string; b?: string; full?: string }> }) {
+export default async function FirmProfilePage({ params, searchParams }: { params: Promise<{ uid: string }>; searchParams: Promise<{ tab?: string; months?: string; v?: string; bw?: string; from?: string; to?: string; q?: string; b?: string; full?: string; stmt?: string }> }) {
   const { uid } = await params;
   const sp = await searchParams;
   const f = await firmProfile(uid);
@@ -52,6 +54,8 @@ export default async function FirmProfilePage({ params, searchParams }: { params
   // the same party's other ledgers in Tally (a new one each year, Fresh / Ghee apart): all of them make its account
   const family = f.tallyName ? await ledgerFamily(f.tallyName) : [];
   const bills = tab === "bills" && f.tallyName ? await loadBillWise([f.tallyName, ...family.map((l) => l.name)]) : null;
+  // Reliance's own statement of our account, beside each bill
+  const statement = tab === "bills" ? await loadStatement(f.tallyName) : null;
   const own = tab === "ledger" && f.tallyName ? await distLedger(f.tallyName, months) : null;
   // the Ledger tab: every ledger's entries together, in date order, one running balance
   const ledger = tab === "ledger" && f.tallyName && family.length
@@ -123,7 +127,20 @@ export default async function FirmProfilePage({ params, searchParams }: { params
           filter={BILL_FILTERS.some((x) => x.key === sp.bw) ? (sp.bw as BillFilter) : "all"}
           from={sp.from === "all" || /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from! : null}
           to={/^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? sp.to! : null}
-          find={sp.q ?? ""} open={sp.b ?? null} full={sp.full === "1"} title={`${f.name} · Bill-wise payments`} />
+          find={sp.q ?? ""} open={sp.b ?? null} full={sp.full === "1"} title={`${f.name} · Bill-wise payments`}
+          statement={statement}
+          upload={takesStatement(f.tallyName) ? (
+            <form action={uploadStatementAction} className="flex flex-wrap items-center gap-3 py-3 text-[13px]">
+              <input type="hidden" name="uid" value={f.uid} />
+              <span className="font-medium text-foreground">Reliance statement of account</span>
+              <span className="text-tertiary-foreground">
+                {statement ? `${statement.fileName}, uploaded ${new Date(statement.uploadedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} by ${statement.uploadedBy}` : "Not uploaded yet"}
+              </span>
+              <input type="file" name="file" accept=".xlsx" required className="text-[13px]" />
+              <button type="submit" className="h-8 rounded-md border border-border px-3 text-[13px] text-foreground hover:bg-muted">{statement ? "Upload a newer one" : "Upload"}</button>
+              {sp.stmt ? <span className="font-medium text-foreground">{sp.stmt}</span> : null}
+            </form>
+          ) : null} />
       ) : null}
 
       {tab === "sales" ? (
