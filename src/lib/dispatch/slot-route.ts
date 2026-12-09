@@ -480,12 +480,13 @@ const SHORT_OPTIONS = 4;
  * with the least lateness, and routes with new delivery times - the fewest km, other short ones different enough
  * to be a real choice, and the least driving. New times leave the depot when the sheet's route does.
  */
-function optionsFor(stops: SheetStop[], metres: number[][], seconds: number[][], timed: boolean, suggested?: SuggestedStop[], win = 30, planned?: string[], timesOnHold = false, plannedLast?: string[]): RouteOption[] {
-  const sheet = sheetOrder(stops, metres, seconds);
+function optionsFor(stops: SheetStop[], metres: number[][], seconds: number[][], timed: boolean, suggested?: SuggestedStop[], win = 30, planned?: string[], timesOnHold = false, plannedLast?: string[], inOrder = false): RouteOption[] {
+  // a route set by hand goes in its listed order
+  const sheet = inOrder ? stops.map((_, i) => i) : sheetOrder(stops, metres, seconds);
   const sheetRound = roundOf(sheet, stops, metres, seconds, null);
   const out: RouteOption[] = [{
-    key: "sheet", title: timed ? "As per sheet" : "Fewest km",
-    note: timed ? "Your given times, in their order." : "No given times on this route: the fewest km.",
+    key: "sheet", title: inOrder ? "Your route" : timed ? "As per sheet" : "Fewest km",
+    note: inOrder ? "The stops in the order set for this route, each delivered when the vehicle gets there." : timed ? "Your given times, in their order." : "No given times on this route: the fewest km.",
     round: sheetRound,
   }];
   const taken = [sheet];
@@ -589,7 +590,7 @@ export async function slotRoutePlan(id: string): Promise<SlotRoutePlan | null> {
   const metres = m?.metres ?? stops.map((a) => stops.map((b) => haversine(a, b) * 1.3));
   const seconds = m?.seconds ?? metres.map((row) => row.map((v) => (v / 1000 / 30) * 3600));
   const timed = sheet.stops.some((s) => s.open != null);
-  const plan: SlotRoutePlan = { id: sheet.id, name: sheet.name, stops, off: sheet.off, road: roadOk, timed, options: optionsFor(stops, metres, seconds, timed, sheet.suggested, sheet.window, sheet.planned, sheet.timesOnHold, sheet.plannedLast) };
+  const plan: SlotRoutePlan = { id: sheet.id, name: sheet.name, stops, off: sheet.off, road: roadOk, timed, options: optionsFor(stops, metres, seconds, timed, sheet.suggested, sheet.window, sheet.planned, sheet.timesOnHold, sheet.plannedLast, sheet.inOrder) };
   // the route the tab opens on: km, time and arrivals on the shortest roads (the ones drawn on the map)
   const first = plan.options.find((o) => o.key === "planned") ?? plan.options.find((o) => o.key === "best");
   if (roadOk && first) await onShortestRoads(first, stops);

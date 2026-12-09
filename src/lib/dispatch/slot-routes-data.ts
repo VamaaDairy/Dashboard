@@ -12,7 +12,9 @@ export interface SheetRoute { id: string; name: string; stops: SheetStop[]; off:
   /** the last stops of the route in this order (names), set by hand */
   plannedLast?: string[];
   /** where the round starts and ends, when not the Tumgaon depot (the city office) */
-  depot?: SheetStop }
+  depot?: SheetStop;
+  /** the stops go in the order listed here, set by hand (not reordered for times or km) */
+  inOrder?: boolean }
 
 export const ROUTES: SheetRoute[] = [
   {
@@ -84,18 +86,31 @@ export const ROUTES: SheetRoute[] = [
     ],
   },
   {
-    // the city office's own round (from the handwritten delivery timings): leaves the Gaia office in Pandri and comes
-    // back to it. Pins from the customer master's GPS tags; the two Instamart stores were tagged at our office, so
-    // they sit at the centre of their area (Devendra Nagar, Saraswati Nagar) until they are tagged on site.
-    id: "raipur-office", name: "Raipur Office",
+    // the city office's own round, in the order of the handwritten list (9 Dec): Katora Talab and Kalibadi, the office
+    // (where Raipur 1 and 2 drop this round's stock), Bhanpuri and Birgaon, then the city - Instamart, SKM, the
+    // restaurants - ending at SKM Pandri. No delivery times yet: each stop when the vehicle gets there. Pins from the
+    // customer master's GPS tags; the two Instamart stores sit at the centre of their area until tagged on site.
+    id: "raipur-office", name: "Raipur Office", inOrder: true,
     depot: { name: "Gaia Fresh Raipur office", area: "Pandri", phone: "9201593537", segment: "", slot: "", open: null, close: null, hold: 0, lat: 21.2558427, lng: 81.6459396 },
     stops: [
-      { name: "Swinsta Ent Pvt Ltd - Devendra Nagar", area: "Instamart Devendra Nagar", phone: "8319800125", segment: "MFS", slot: "9:00", open: 540, close: 540, hold: 5, lat: 21.2581472, lng: 81.6467162 },
-      { name: "Sukh Sagar Restaurants", area: "Sukh Sagar, Phool Chowk", phone: "9425204192", segment: "IT", slot: "9:30", open: 570, close: 570, hold: 5, lat: 21.2424744, lng: 81.633224 },
-      { name: "Swinsta Ent Pvt Ltd - Saraswati Nagar", area: "Instamart Saraswati Nagar", phone: "8092841606", segment: "MFS", slot: "10:15", open: 615, close: 615, hold: 5, lat: 21.2543944, lng: 81.6012647 },
-      { name: "United Foodbrands Limited", area: "Magneto Mall (Barbeque Nation)", phone: "8349701202", segment: "IT", slot: "11:10", open: 670, close: 670, hold: 5, lat: 21.2401402, lng: 81.6840505 },
-      { name: "BS Hospitality Service Pind Balluchi Restaurant", area: "Pind Balluchi, VIP Road", phone: "8839165149", segment: "IT", slot: "11:30", open: 690, close: 690, hold: 5, lat: 21.2288868, lng: 81.6825578 },
-      { name: "Tao Hospitality Private Limited", area: "Ashokaratan (proposed)", phone: "9545663883", segment: "Institution", slot: "11:50", open: 710, close: 710, hold: 5, lat: 21.2593406, lng: 81.6756016 },
+      { name: "Anantra Mart KT", area: "Katora Talab", phone: "7880008073", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2284187, lng: 81.6548818 },
+      { name: "Padma departmental store", area: "Kalibadi Chowk", phone: "9329773677", segment: "GT", slot: "", open: null, close: null, hold: 5, lat: 21.2328985, lng: 81.63965777 },
+      { name: "Gaia Fresh Raipur Office (Vamaa Dairy)", area: "Pandri (Gaia outlet)", phone: "9201593537", segment: "GFF", slot: "", open: null, close: null, hold: 15, lat: 21.2558427, lng: 81.6459396 },
+      { name: "Shree Mega Mart-Bhanpuri", area: "Bhanpuri", phone: "9691698877", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2904699, lng: 81.6361212 },
+      { name: "SKM-Birgaon", area: "Birgaon", phone: "9358387881", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.30613597, lng: 81.62939731 },
+      { name: "Shree Mega Mart-Birgaon", area: "Birgaon", phone: "6263543578", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.308925, lng: 81.6363524 },
+      { name: "Swinsta Ent Pvt Ltd - Devendra Nagar", area: "Instamart Devendra Nagar", phone: "8319800125", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2581472, lng: 81.6467162 },
+      { name: "SKM-Devendra Nagar", area: "Devendra Nagar", phone: "9340393774", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2624302, lng: 81.64348427 },
+      { name: "Sukh Sagar Restaurants", area: "Sukh Sagar, Phool Chowk", phone: "9425204192", segment: "IT", slot: "", open: null, close: null, hold: 5, lat: 21.2424744, lng: 81.633224 },
+      { name: "SKM-Sunder Nagar", area: "Sunder Nagar", phone: "7000224843", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.23632207, lng: 81.61614921 },
+      { name: "Swinsta Ent Pvt Ltd - Saraswati Nagar", area: "Instamart Saraswati Nagar", phone: "8092841606", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2543944, lng: 81.6012647 },
+      { name: "SKM-Kota", area: "Kota", phone: "7697115890", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.25831075, lng: 81.60269357 },
+      { name: "SKM-Gudhiyari", area: "Gudhiyari", phone: "8959351634", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.26534661, lng: 81.6315243 },
+      { name: "BS Hospitality Service Pind Balluchi Restaurant", area: "Pind Balluchi, VIP Road", phone: "8839165149", segment: "IT", slot: "", open: null, close: null, hold: 5, lat: 21.2288868, lng: 81.6825578 },
+      { name: "United Foodbrands Limited", area: "Magneto Mall (Barbeque Nation)", phone: "8349701202", segment: "IT", slot: "", open: null, close: null, hold: 5, lat: 21.2401402, lng: 81.6840505 },
+      { name: "Tao Hospitality Private Limited", area: "Ashokaratan", phone: "9545663883", segment: "Institution", slot: "", open: null, close: null, hold: 5, lat: 21.2593406, lng: 81.6756016 },
+      { name: "SKM-Vidhansabha", area: "Vidhansabha", phone: "7999451363", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.27839915, lng: 81.69904958 },
+      { name: "SKM-Pandri", area: "Pandri", phone: "9680410358", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2529313, lng: 81.65056463 },
     ],
     off: [],
   },
@@ -154,32 +169,32 @@ export const ROUTES: SheetRoute[] = [
       { name: "D-Mart Ring Road Raipur", area: "Ring Road", phone: "8871875550", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2362396, lng: 81.5918827 },
       { name: "D-Mart Devpuri", area: "Devpuri", phone: "9039766268", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.1962992, lng: 81.6653206 },
       { name: "D-Mart DC Raipur", area: "Dhaneli", phone: "8401543992", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.3237791, lng: 81.6759605 },
-      { name: "SKM-Devendra Nagar", area: "Devendra Nagar", phone: "9340393774", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2624302, lng: 81.64348427 },
-      { name: "SKM-Gudhiyari", area: "Gudhiyari", phone: "8959351634", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.26534661, lng: 81.6315243 },
       { name: "SKM-Kamal Vihar", area: "Kamal Vihar", phone: "8850958622", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.20185268, lng: 81.68291677 },
-      { name: "SKM-Kota", area: "Kota", phone: "7697115890", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.25831075, lng: 81.60269357 },
-      { name: "SKM-Pandri", area: "Pandri", phone: "9680410358", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2529313, lng: 81.65056463 },
       { name: "SKM-Purani Basti", area: "Purani Basti", phone: "9340687836", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.23673802, lng: 81.64083056 },
       { name: "SKM-Santoshi Nagar", area: "Santoshi Nagar", phone: "9881857571", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.20904595, lng: 81.64077692 },
       { name: "SKM-Sarona", area: "Sarona", phone: "9301473278", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2483388, lng: 81.5782097 },
       { name: "SKM-Kushalpur", area: "Kushalpur", phone: "9009187960", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.23016989, lng: 81.60403233 },
       { name: "SKM-Bhatagaon", area: "Bhatagaon", phone: "8517864655", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2127095, lng: 81.62114382 },
-      { name: "SKM-Sunder Nagar", area: "Sunder Nagar", phone: "7000224843", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.23632207, lng: 81.61614921 },
-      { name: "SKM-Birgaon", area: "Birgaon", phone: "9358387881", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.30613597, lng: 81.62939731 },
-      { name: "SKM-Vidhansabha", area: "Vidhansabha", phone: "7999451363", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.27839915, lng: 81.69904958 },
       { name: "Shree Mega Mart-Amleshwar", area: "Amleshwar", phone: "9131498882", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2182682, lng: 81.5907951 },
-      { name: "Shree Mega Mart-Bhanpuri", area: "Bhanpuri", phone: "9691698877", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2904699, lng: 81.6361212 },
-      { name: "Shree Mega Mart-Birgaon", area: "Birgaon", phone: "6263543578", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.308925, lng: 81.6363524 },
       { name: "Anantra Mart Santoshi nagar", area: "Santoshi Nagar", phone: "7869886666", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.20649945, lng: 81.64426245 },
       { name: "Anantra Mart Boriyakala", area: "Boriyakala", phone: "7898565692", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.1947935, lng: 81.644776 },
       { name: "Anantra Mart Bhathagaon", area: "Bhatagaon", phone: "7880008072", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2558904, lng: 81.645962 },
-      { name: "Anantra Mart KT", area: "Katora Talab", phone: "7880008073", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2284187, lng: 81.6548818 },
       { name: "Anantra Mart Kushalpur", area: "Kushalpur", phone: "9407014384", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2271415, lng: 81.6112706 },
       { name: "RRL Dumartarai", area: "Dumartari", phone: "9407648318", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2558686, lng: 81.6459389 },
       { name: "Next G-Mart (Opc) Private Limited", area: "Raipur", phone: "9109229675", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.16434496, lng: 81.66370545 },
       { name: "Gaia Fresh Foods Pandri (Retail)", area: "Pandri", phone: "9201593537", segment: "GFF", slot: "", open: null, close: null, hold: 5, lat: 21.2558427, lng: 81.6459396 },
     ],
     off: [
+      { name: "SKM-Pandri", area: "Pandri", phone: "9680410358", why: "On the Raipur Office route" },
+      { name: "SKM-Vidhansabha", area: "Vidhansabha", phone: "7999451363", why: "On the Raipur Office route" },
+      { name: "SKM-Gudhiyari", area: "Gudhiyari", phone: "8959351634", why: "On the Raipur Office route" },
+      { name: "SKM-Kota", area: "Kota", phone: "7697115890", why: "On the Raipur Office route" },
+      { name: "SKM-Sunder Nagar", area: "Sunder Nagar", phone: "7000224843", why: "On the Raipur Office route" },
+      { name: "SKM-Devendra Nagar", area: "Devendra Nagar", phone: "9340393774", why: "On the Raipur Office route" },
+      { name: "Shree Mega Mart-Birgaon", area: "Birgaon", phone: "6263543578", why: "On the Raipur Office route" },
+      { name: "SKM-Birgaon", area: "Birgaon", phone: "9358387881", why: "On the Raipur Office route" },
+      { name: "Shree Mega Mart-Bhanpuri", area: "Bhanpuri", phone: "9691698877", why: "On the Raipur Office route" },
+      { name: "Anantra Mart KT", area: "Katora Talab", phone: "7880008073", why: "On the Raipur Office route" },
       { name: "SKM-Amlidih", area: "Amlidih", phone: null, why: "No location in the sheet" },
       { name: "Swinsta Ent Pvt Ltd - Saraswati nagar", area: "Saraswati nagar", phone: "8092841606", why: "On the Raipur Office route" },
       { name: "Swinsta Ent Pvt Ltd - Professor Colony", area: "Professor Colony", phone: "6267168375", why: "No location in the sheet" },
