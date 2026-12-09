@@ -1,7 +1,7 @@
 import "server-only";
 import { one, query, tx } from "@/lib/db";
 import { packOf } from "@/lib/distributor/packs";
-import { balanced, buildDrafts, onPrimaryBatch, type Bill, type BillInputLine, type BillParty, type BillProduct, type DraftBill } from "./calc";
+import { addDays, balanced, buildDrafts, PRIMARY_BATCH, withBatches, type Bill, type BillInputLine, type BillParty, type BillProduct, type DraftBill } from "./calc";
 import { groupChain, namesUsed, type LedgerMaster, type MasterSet } from "./tally-masters";
 
 export const CHANNELS = ["GT", "MFS", "Institutional", "ATP", "Bulk", "Online", "Other"] as const;
@@ -151,7 +151,8 @@ export async function billingDay(date: string): Promise<BillingDay> {
   const lines = await dayLines(date, "delivery");
   const uniq = (ls: DayLine[]) => new Set(ls.map((l) => l.orderUid)).size;
   const open = lines.filter((l) => !l.voucherNo);
-  const drafts = buildDrafts(open.filter((l) => l.ours && l.sent));
+  const batches = await dayBatches(date);
+  const drafts = buildDrafts(open.filter((l) => l.ours && l.sent)).map((d) => withBatches(d, addDays(date, -1), batches.get(d.key)));
   await checkInTally(drafts);
   return {
     ready: drafts.filter((d) => !d.issues.length),
@@ -238,8 +239,8 @@ export async function numbersInTally(numbers: string[]): Promise<string[]> {
 export type IssueResult = { ok: true; count: number; first: string; last: string } | { ok: false; error: string };
 
 /**
- * Makes the ready bills for delivery day [date], dated [voucherDate] (the day they are loaded and billed), numbered from [startNo], and marks their orders invoiced. Every line is on Primary
- * Batch for now - no batch numbers and no stock taken from the stock app (allocateBatches in calc.ts, for later).
+ * Makes the ready bills for delivery day [date], dated [voucherDate] (the day they are loaded and billed), numbered from [startNo], and marks their orders invoiced. Each line
+ * goes on the batch typed for it on the Batch numbers tab, or on Primary Batch (no stock is taken from the stock app).
  */
 export async function issueBills(date: string, startNo: number, who: string, voucherDate: string): Promise<IssueResult> {
   if (voucherDate > date) return { ok: false, error: "The invoice date can't be after the delivery date." };
@@ -248,6 +249,7 @@ export async function issueBills(date: string, startNo: number, who: string, vou
     await c.query(`select pg_advisory_xact_lock(hashtext('route_order_bill'))`);
     const { ready } = await billingDay(date);
     if (!ready.length) return { ok: false, error: "No bills are ready for this date." };
+    const batches = await dayBatches(date);
     // never a number Tally already has: the import would clash with an existing bill
     const wanted = ready.map((_, i) => `VD/${fy}/${startNo + i}`);
     const taken = await numbersInTally(wanted);
@@ -257,7 +259,7 @@ export async function issueBills(date: string, startNo: number, who: string, vou
     let no = startNo;
     let first = "", last = "";
     for (const draft of ready) {
-      const b = onPrimaryBatch(draft, voucherDate);
+      const b = withBatches(draft, voucherDate, batches.get(draft.key));
       if (!balanced(b)) return { ok: false, error: `${b.partyName}: the bill doesn't balance, nothing was made.` };
       const voucherNo = `VD/${fy}/${no}`;
       const bill: Bill = { ...b, voucherNo, voucherDate };
@@ -400,3 +402,51 @@ export const unmatchedSkus = () =>
      where rp.id is null and (b.app_kind is not null or b.order_type = 'PRIMARY') and b.booking_time > now() - interval '90 days'
      group by 1, 2 order by orders desc`,
   );
+
+// ---------------------------------------------------------------- batch numbers typed before billing
+
+/** The day's typed batch numbers: bill key -> Tally item -> batch. */
+export async function dayBatches(date: string): Promise<Map<string, Map<string, string>>> {
+  const rows = await query<{ bill_key: string; item: string; batch: string }>(
+    `select bill_key, item, batch from route_order_batch where delivery_date = $1`, [date]);
+  const out = new Map<string, Map<string, string>>();
+  for (const r of rows) {
+    if (!out.has(r.bill_key)) out.set(r.bill_key, new Map());
+    out.get(r.bill_key)!.set(r.item, r.batch);
+  }
+  return out;
+}
+
+/** Sets the batch of one bill line, or of the same item on several bills; blank or "Primary Batch" puts them back on Primary Batch. */
+export async function saveBatches(date: string, rows: Array<{ key: string; item: string }>, batch: string, who: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const b = batch.replace(/\s+/g, " ").trim();
+  if (b.length > 50) return { ok: false, error: "A batch number is at most 50 characters." };
+  if (!rows.length) return { ok: true };
+  const keys = rows.map((r) => r.key), items = rows.map((r) => r.item);
+  if (!b || b.toLowerCase() === PRIMARY_BATCH.toLowerCase()) {
+    await query(`delete from route_order_batch where delivery_date = $1 and (bill_key, item) in (select * from unnest($2::text[], $3::text[]))`, [date, keys, items]);
+  } else {
+    await query(
+      `insert into route_order_batch (delivery_date, bill_key, item, batch, updated_by)
+       select $1, k, i, $4, $5 from unnest($2::text[], $3::text[]) as x(k, i)
+       on conflict (delivery_date, bill_key, item) do update set batch = excluded.batch, updated_by = excluded.updated_by, updated_at = now()`,
+      [date, keys, items, b, who],
+    );
+  }
+  return { ok: true };
+}
+
+/** Batch numbers Tally sold lately, per item, newest first: offered as you type. */
+export async function recentBatches(items: string[]): Promise<Map<string, string[]>> {
+  if (!items.length) return new Map();
+  const rows = await query<{ item: string; batches: string[] }>(
+    `select lower(trim(i.item)) as item, (array_agg(i.batch order by i.last desc))[1:8] as batches
+       from (select it.item, it.batch, max(v.date) as last from tally_voucher_item it join tally_voucher v on v.id = it.voucher_id
+              where v.date >= current_date - 30 and it.batch is not null and lower(it.batch) <> 'primary batch'
+                and lower(trim(it.item)) = any($1::text[])
+              group by 1, 2) i
+      group by 1`,
+    [items.map((i) => i.trim().toLowerCase())],
+  );
+  return new Map(rows.map((r) => [r.item, r.batches]));
+}

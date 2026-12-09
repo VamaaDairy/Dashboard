@@ -274,5 +274,18 @@ export function onPrimaryBatch(bill: DraftBill, voucherDate: string): DraftBill 
   return { ...bill, lines, ...totalsOf(lines, bill.interstate) };
 }
 
+/**
+ * The batch numbers typed for the day (Batch numbers tab), keyed by item, on a bill's lines; the rest on Primary Batch.
+ * A named batch carries no expiry: Tally has it on the batch already. Primary Batch expires the product's shelf life
+ * after the bill date, as before.
+ */
+export function withBatches(bill: DraftBill, voucherDate: string, batches: Map<string, string> | undefined): DraftBill {
+  const lines = bill.lines.map((l) => {
+    const batch = batches?.get(l.item)?.trim();
+    return batch ? { ...l, batch, expiry: null } : { ...l, batch: PRIMARY_BATCH, expiry: addDays(voucherDate, l.shelfDays) };
+  });
+  return { ...bill, lines, ...totalsOf(lines, bill.interstate) };
+}
+
 /** A voucher balances when its sales, tax and round-off add up to what the party owes. */
 export const balanced = (b: Totals) => Math.abs(b.taxable + b.cgst + b.sgst + b.igst + b.roundoff - b.total) < 0.011;

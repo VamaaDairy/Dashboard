@@ -6,13 +6,14 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
-import { billingDay, billsOf, fyOf, nextVoucherNo, validDate } from "@/lib/route-orders/data";
+import { billingDay, billsOf, fyOf, nextVoucherNo, recentBatches, validDate } from "@/lib/route-orders/data";
 import { addDays, COMPANY_STATE, type DraftBill } from "@/lib/route-orders/calc";
 import { cancelBillAction, issueBillsAction } from "../actions";
 import { ConfirmButton } from "../confirm-button";
 import { inr2 } from "../parts";
 import { labelOf, productLabels, type ProductLabel } from "@/lib/products/names";
 import { cn } from "@/lib/utils";
+import { BatchSheet, type BatchRow } from "./batch-sheet";
 
 export const dynamic = "force-dynamic";
 
@@ -167,8 +168,19 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const [day, bills, next, labels] = await Promise.all([billingDay(date), billsOf(date), nextVoucherNo(billDate), productLabels()]);
   const live = bills.filter((b) => b.status === "issued");
   // two sections: the bills still to make (and those held up), and the ones already made
-  const view = sp.view === "made" || sp.view === "ready" ? sp.view : day.ready.length || day.blocked.length || !bills.length ? "ready" : "made";
+  const view = sp.view === "made" || sp.view === "ready" || sp.view === "batches" ? sp.view : day.ready.length || day.blocked.length || !bills.length ? "ready" : "made";
+  // the batch numbers go on the bills still to make, line by line
+  const batchRows: BatchRow[] = day.ready.flatMap((b) => b.lines.map((l) => {
+    const p = labelOf(labels, l.sku, l.name);
+    return {
+      key: b.key, item: l.item, sku: p.sku, product: p.name, sort: Number(l.sku) || 0,
+      party: `${b.partyName}${b.part ? ` (${b.part === "MILK" ? "Milk" : "Other"})` : ""}`, route: b.routeName,
+      qty: `${qtyText(l.qty)} ${l.unit}`, pieces: l.pieces, batch: l.batch && l.batch !== "Primary Batch" ? l.batch : "",
+    };
+  }));
+  const recent = view === "batches" ? Object.fromEntries(await recentBatches([...new Set(batchRows.map((r) => r.item))])) : {};
   const tabs = [
+    { key: "batches", label: "Batch numbers", n: batchRows.filter((r) => r.batch).length },
     { key: "ready", label: "Ready to make", n: day.ready.length + day.blocked.length },
     { key: "made", label: "Already made", n: live.length },
   ] as const;
@@ -203,6 +215,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           </p>
         ) : null}
 
+        {view === "batches" ? <BatchSheet key={date} date={date} rows={batchRows} recent={recent} canEdit={canEdit} /> : null}
+
         {view === "ready" && day.blocked.length ? (
           <section>
             <h2 className="text-[16px] font-semibold">Held up</h2>
@@ -217,7 +231,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
 
         {view === "ready" ? <section>
           <h2 className="text-[16px] font-semibold">Ready to make</h2>
-          <p className="mb-2 text-[13px]">{day.ready.length} bill{day.ready.length === 1 ? "" : "s"}. Rates are the ones on the orders. Every line goes on Primary Batch for now.</p>
+          <p className="mb-2 text-[13px]">{day.ready.length} bill{day.ready.length === 1 ? "" : "s"}. Rates are the ones on the orders. Each line goes on the batch given in <Link href={`/route-orders/billing?date=${date}&view=batches`} className="font-semibold underline">Batch numbers</Link>, or on Primary Batch.</p>
           {day.ready.length ? (
             <>
               {day.ready.map((b) => (

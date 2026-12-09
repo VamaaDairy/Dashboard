@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { one, query } from "@/lib/db";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
-import { CHANNELS, cancelBill, issueBills, validDate } from "@/lib/route-orders/data";
+import { CHANNELS, cancelBill, issueBills, saveBatches, validDate } from "@/lib/route-orders/data";
 import { readTallyNames } from "@/lib/tally/names";
 
 async function editor(key: string) {
@@ -30,6 +30,17 @@ export async function issueBillsAction(form: FormData) {
   const r = await issueBills(date, startNo, me.name || me.email, billDate);
   revalidatePath("/route-orders", "layout");
   return back("/route-orders/billing", r.ok ? { ...params, msg: `Made ${r.count} invoices: ${r.first} to ${r.last}. Download the Tally file below and import it once.` } : { ...params, error: r.error });
+}
+
+/** Sets the batch number of bill lines (one, or the same product on several bills) before the bills are made. */
+export async function saveBatchesAction(date: string, rows: Array<{ key: string; item: string }>, batch: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const me = await editor("routeorders.billing");
+  if (!me) return { ok: false, error: DENIED };
+  if (validDate(date) !== date || !Array.isArray(rows) || rows.length > 2000) return { ok: false, error: "That isn't a day's bills." };
+  const clean = rows.filter((r) => r && typeof r.key === "string" && typeof r.item === "string" && r.key.length < 300 && r.item.length < 300);
+  const r = await saveBatches(date, clean, String(batch ?? ""), me.name || me.email);
+  if (r.ok) revalidatePath("/route-orders/billing");
+  return r;
 }
 
 export async function cancelBillAction(form: FormData) {
