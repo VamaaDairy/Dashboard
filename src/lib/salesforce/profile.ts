@@ -3,6 +3,7 @@ import { one, query } from "@/lib/db";
 import { trail, type TrailPoint, type TrailVisit } from "@/lib/employee/admin";
 import { walkedOn } from "@/lib/salesforce";
 import { IS_SALES } from "@/lib/salesforce/targets";
+import type { VisitResponse } from "@/lib/salesforce/outcomes";
 
 /** The kinds of customer an officer looks after, by channel. Only DB and SS are distributors. */
 export type PartyKind = "distributor" | "retailer" | "parlour" | "institution" | "mfs" | "other";
@@ -190,7 +191,7 @@ export interface DayParty {
   area: string | null;
   lat: number | null;
   lng: number | null;
-  visit: { inAt: string; outAt: string | null; verified: boolean; distanceM: number | null; outcome: string | null } | null;
+  visit: ({ inAt: string; outAt: string | null; verified: boolean; distanceM: number | null } & VisitResponse) | null;
   orders: Array<{ uid: string; orderId: number | null; value: number; placedBy: "officer" | "party" | "office"; by: string | null; at: string }>;
   state: PartyState;
 }
@@ -236,8 +237,9 @@ export async function salesDay(staffUid: string, date: string | null, withRetail
         order by f.name`,
       [staffUid, withRetailers],
     ),
-    query<{ firm: string; name: string; in_at: string; out_at: string | null; verified: boolean; distance_m: number | null; outcome: string | null; mine: boolean }>(
+    query<{ firm: string; name: string; in_at: string; out_at: string | null; verified: boolean; distance_m: number | null; mine: boolean } & VisitResponse>(
       `select v.firm_uid as firm, f.name, v.check_in_at as in_at, v.check_out_at as out_at, v.verified, v.distance_m, v.outcome,
+              v.notes, v.next_order_on::text as "nextOrderOn", v.next_order_value::float as "nextOrderValue", v.complaint,
               coalesce(f.sales_contact_uid = $1, false) as mine
          from sf_visit v join fp_firm f on f.uid = v.firm_uid where v.staff_uid = $1 and v.work_date = $2 order by v.check_in_at`,
       [staffUid, day],
@@ -265,7 +267,10 @@ export async function salesDay(staffUid: string, date: string | null, withRetail
     const os = ordersOf.get(p.uid) ?? [];
     return {
       ...p,
-      visit: v ? { inAt: iso(v.in_at)!, outAt: iso(v.out_at), verified: v.verified, distanceM: v.distance_m, outcome: v.outcome } : null,
+      visit: v ? {
+        inAt: iso(v.in_at)!, outAt: iso(v.out_at), verified: v.verified, distanceM: v.distance_m,
+        outcome: v.outcome, notes: v.notes, nextOrderOn: v.nextOrderOn, nextOrderValue: v.nextOrderValue, complaint: v.complaint,
+      } : null,
       orders: os,
       state: partyState(!!v, os.length > 0),
     };

@@ -16,14 +16,21 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ visitId: r.visitId, distanceM: r.distanceM, verified: r.verified, ...(await dayStatus(login.staffUid)) }, { status: 201 });
 }
 
-/** Check out of the open visit. Body: { visitId, outcome: "order" | "no_order" | "shop_closed" | "follow_up", notes?, lat?, lng? } */
+/**
+ * Check out of the open visit. Body: { visitId, outcome, notes?, nextOrderOn?, nextOrderValue?, complaint?, lat?, lng? }
+ * outcome: "order" | "stock_available" | "not_interested" | "shop_closed" | "follow_up" | "no_order"; notes is the remark,
+ * nextOrderOn (yyyy-mm-dd) and nextOrderValue (rupees) the order the outlet expects to place, complaint anything it raised.
+ */
 export async function PATCH(req: NextRequest) {
   const login = await sfFromRequest(req);
   if (!login) return fail(401, "Please sign in again.");
-  const b = (await readJson(req, 3000)) as { visitId?: unknown; outcome?: unknown; notes?: unknown; lat?: unknown; lng?: unknown } | null;
+  const b = (await readJson(req, 4000)) as {
+    visitId?: unknown; outcome?: unknown; notes?: unknown; nextOrderOn?: unknown; nextOrderValue?: unknown; complaint?: unknown; lat?: unknown; lng?: unknown;
+  } | null;
   if (!b || !Number.isInteger(b.visitId) || !isOutcome(b.outcome)) return fail(400, "Pick how the visit went.");
   const r = await checkOut(login, {
     visitId: b.visitId as number, lat: b.lat, lng: b.lng, outcome: b.outcome, notes: typeof b.notes === "string" ? b.notes : null,
+    nextOrderOn: b.nextOrderOn, nextOrderValue: b.nextOrderValue, complaint: typeof b.complaint === "string" ? b.complaint : null,
   });
   if (!r.ok) return fail(400, r.error);
   return NextResponse.json(await dayStatus(login.staffUid));

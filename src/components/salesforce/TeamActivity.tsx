@@ -8,6 +8,7 @@ import { GREY, ROUTE_COLOURS } from "@/components/shop/route-colors";
 import { KINDS, KIND_LABEL, TYPE_COLOUR, type Kind } from "./SalesDayMap";
 import { SideMapBox } from "./SideMapBox";
 import type { LngLat } from "@/lib/shop/track";
+import { OUTCOME_LABEL } from "@/lib/salesforce/outcomes";
 import { cn } from "@/lib/utils";
 
 /** One person of the sales team on the day, with what the map draws for them. */
@@ -35,7 +36,6 @@ export interface TeamPerson {
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
-const OUTCOME: Record<string, string> = { order: "took an order", no_order: "no order", shop_closed: "shop closed", follow_up: "follow up" };
 type Show = "all" | "field" | "idle";
 
 /**
@@ -80,7 +80,7 @@ export function TeamActivity({ people, title, header, dayHref }: {
       // visits: circles in their colour (hollow when not on location), only for the person picked or when nobody is
       if (!sel || sel === p.uid) p.stops.forEach((v, i) => out.push({
         id: `${p.uid}-v${i}`, lat: v.lat, lng: v.lng, kind: "num", label: "", color: c, hollow: !v.verified, dim, top: true,
-        popup: `${p.name} · visit ${i + 1}: ${v.name}\n${time(v.at)}${v.verified ? " · on location" : " · not on location"}${v.outcome ? ` · ${OUTCOME[v.outcome] ?? v.outcome}` : ""}`,
+        popup: `${p.name} · visit ${i + 1}: ${v.name}\n${time(v.at)}${v.verified ? " · on location" : " · not on location"}${v.outcome ? ` · ${OUTCOME_LABEL[v.outcome]?.toLowerCase() ?? v.outcome}` : ""}`,
       }));
       const here = at(p);
       if (here) out.push({

@@ -6,14 +6,15 @@ import { Search } from "lucide-react";
 import { RouteMap } from "@/components/shop/RouteMap";
 import { type MapMarker } from "@/components/shop/route-colors";
 import type { LngLat } from "@/lib/shop/track";
+import { OUTCOME_LABEL, type VisitResponse } from "@/lib/salesforce/outcomes";
 import { cn } from "@/lib/utils";
 import { KINDS, KIND_LABEL, STATE_COLOUR, STATE_LABEL, TYPE_COLOUR, type Kind } from "./SalesDayMap";
 import { SideMapBox } from "./SideMapBox";
 
 const ONE: Record<Kind, string> = { distributor: "distributor", retailer: "retailer", parlour: "PT / parlour", institution: "institution", mfs: "MFS store", other: "customer" };
 const PLACED = { officer: "Sales officer", party: "Party's own app", office: "Office" } as const;
-const OUTCOME: Record<string, string> = { order: "Took an order", no_order: "No order", shop_closed: "Shop closed", follow_up: "Follow up" };
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const shortDay = (d: string) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const PIN = "M20 50C20 50 3 31 3 19a17 17 0 0 1 34 0c0 12-17 31-17 31z";
 
@@ -28,7 +29,7 @@ export interface Outlet {
   lat: number | null;
   lng: number | null;
   state: keyof typeof STATE_COLOUR;
-  visit: { inAt: string; verified: boolean; distanceM: number | null; outcome: string | null } | null;
+  visit: ({ inAt: string; verified: boolean; distanceM: number | null } & VisitResponse) | null;
   orders: Array<{ uid: string; orderId: number | null; value: number; placedBy: keyof typeof PLACED; by: string | null }>;
 }
 
@@ -127,9 +128,14 @@ export function OfficerMapView({ title, info, outlets, track, planned = [], punc
               <div className="truncate pl-4 text-[12px] text-foreground/55">{[p.retail ? `retailer${p.parent ? ` of ${p.parent}` : ""}` : ONE[p.kind], p.area].filter(Boolean).join(" · ")}</div>
               <div className="pl-4 text-[12px] text-foreground/75">
                 {p.visit
-                  ? <>Visited {time(p.visit.inAt)}{p.visit.verified ? " · on location" : p.visit.distanceM !== null ? ` · ${p.visit.distanceM} m away` : " · not verified"}{p.visit.outcome ? ` · ${OUTCOME[p.visit.outcome] ?? p.visit.outcome}` : ""}</>
+                  ? <>Visited {time(p.visit.inAt)}{p.visit.verified ? " · on location" : p.visit.distanceM !== null ? ` · ${p.visit.distanceM} m away` : " · not verified"}{p.visit.outcome ? ` · ${OUTCOME_LABEL[p.visit.outcome] ?? p.visit.outcome}` : ""}</>
                   : <span className="text-foreground/50">Not visited</span>}
               </div>
+              {p.visit?.nextOrderOn || p.visit?.nextOrderValue ? (
+                <div className="pl-4 text-[12px] text-foreground/75">Next order {[p.visit.nextOrderOn ? shortDay(p.visit.nextOrderOn) : null, p.visit.nextOrderValue ? `about ${inr(p.visit.nextOrderValue)}` : null].filter(Boolean).join(", ")}</div>
+              ) : null}
+              {p.visit?.notes ? <div className="pl-4 text-[12px] text-foreground/75">Remark: {p.visit.notes}</div> : null}
+              {p.visit?.complaint ? <div className="pl-4 text-[12px] text-foreground">Complaint: {p.visit.complaint}</div> : null}
               {p.orders.length ? (
                 <div className="pl-4 text-[12px] text-foreground/75">
                   {p.orders.map((o, i) => (

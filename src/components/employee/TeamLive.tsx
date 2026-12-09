@@ -6,6 +6,7 @@ import "@/lib/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { teamSnapshot, teamTrail } from "@/app/employee-app/actions";
 import type { TeamMember, TrailPoint, TrailVisit } from "@/lib/employee/admin";
+import { OUTCOME_LABEL } from "@/lib/salesforce/outcomes";
 
 const BLUE = "#2B3990";
 const GREEN = "#1E8E3E";
@@ -114,7 +115,7 @@ export function TeamLive({ initial }: { initial: TeamMember[] }) {
     (trail?.visits ?? []).forEach((v, i) => {
       if (v.lat == null || v.lng == null) return;
       all.push([v.lng, v.lat]);
-      const popup = new maplibregl.Popup({ offset: 14 }).setText(`${v.store}\n${hhmm(v.inAt)} – ${hhmm(v.outAt)}${v.verified ? " · verified" : ""}\n${v.orders ? `${v.orders} order · ${rs(v.value)}` : v.outcome ? v.outcome.replace("_", " ") : "in progress"}`);
+      const popup = new maplibregl.Popup({ offset: 14 }).setText(`${v.store}\n${hhmm(v.inAt)} – ${hhmm(v.outAt)}${v.verified ? " · verified" : ""}\n${v.orders ? `${v.orders} order · ${rs(v.value)}` : v.outcome ? (OUTCOME_LABEL[v.outcome] ?? v.outcome) : "in progress"}`);
       trailMarkers.current.push(new maplibregl.Marker({ element: pin(v.orders ? GREEN : BLUE, String(i + 1)) }).setLngLat([v.lng, v.lat]).setPopup(popup).addTo(m));
     });
     if (all.length) {

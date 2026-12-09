@@ -139,7 +139,11 @@ export async function teamLive(): Promise<TeamMember[]> {
 }
 
 export interface TrailPoint { lat: number; lng: number; at: string; speed: number | null; battery: number | null }
-export interface TrailVisit { id: number; store: string; lat: number | null; lng: number | null; inAt: string; outAt: string | null; verified: boolean; outcome: string | null; orders: number; value: number }
+export interface TrailVisit {
+  id: number; firm: string; store: string; lat: number | null; lng: number | null; inAt: string; outAt: string | null; verified: boolean; outcome: string | null; orders: number; value: number;
+  /** what the outlet said: the remark, the next order it expects (date, rupees) and any complaint */
+  notes: string | null; nextOrderOn: string | null; nextOrderValue: number | null; complaint: string | null;
+}
 
 export async function trail(staffUid: string, date: string): Promise<{ points: TrailPoint[]; visits: TrailVisit[]; name: string | null }> {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : (await one<{ d: string }>(`select ${IST_TODAY}::text as d`))!.d;
@@ -150,7 +154,8 @@ export async function trail(staffUid: string, date: string): Promise<{ points: T
       [staffUid, day],
     ),
     query<TrailVisit>(
-      `select v.id, f.name as store, f.latitude as lat, f.longitude as lng, v.check_in_at as "inAt", v.check_out_at as "outAt", v.verified, v.outcome,
+      `select v.id, v.firm_uid as firm, f.name as store, f.latitude as lat, f.longitude as lng, v.check_in_at as "inAt", v.check_out_at as "outAt", v.verified, v.outcome,
+              v.notes, v.next_order_on::text as "nextOrderOn", v.next_order_value::float as "nextOrderValue", v.complaint,
               (select count(*)::int from fp_booking_order o where o.sf_visit_id = v.id) as orders,
               (select coalesce(sum(o.total_cost), 0)::float from fp_booking_order o where o.sf_visit_id = v.id) as value
          from sf_visit v join fp_firm f on f.uid = v.firm_uid where v.staff_uid = $1 and v.work_date = $2 order by v.check_in_at`,
