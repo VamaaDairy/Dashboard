@@ -106,7 +106,7 @@ export default async function ChainPage({ params, searchParams }: {
                   <td className={td}><A href={`/app-orders/${o.retail ? "retailers" : "distributors"}/${o.uid}`} className="font-mono text-[12px]">{o.orderId ?? o.uid.slice(0, 8)}</A></td>
                   <td className={`${td} whitespace-nowrap text-foreground/70`}>{when(o.at)}</td>
                   <td className={td}><A href={`/customers/firm/${o.storeUid}`}>{storeName.get(o.storeUid) ?? o.store}</A></td>
-                  <td className={`${td} text-foreground/70`}>{placedVia({ appKind: o.appKind, bookedBy: o.bookedBy })}</td>
+                  <td className={`${td} text-foreground/70`}>{placedVia({ appKind: o.appKind, bookedBy: o.bookedBy, notes: o.notes })}</td>
                   <td className={tdNum}>{o.items}</td>
                   <td className={tdNum}>{rs(o.value)}</td>
                   <td className={`${td} text-foreground/70`}>{o.status}</td>

@@ -2,6 +2,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { one, query } from "@/lib/db";
 import { placeDistOrder } from "@/lib/distributor";
+import { INSTAMART_NOTE } from "./note";
 
 /**
  * Instamart (Swinsta Ent Pvt Ltd) purchase orders -> orders. Each PO mail carries an Excel ("DSD PO"): a few rows of
@@ -134,9 +135,17 @@ export async function placePo(po: Po, messageId: string | null, opts: { dryRun?:
     [firm.uid, po.deliveryDate]);
   if (had) return record({ ...base, status: "skipped", orderId: had.order_id, note: `${firm.name} already has order #${had.order_id} for ${po.deliveryDate}.` }, firm.uid);
 
-  if (opts.dryRun) return { ...base, status: "placed", note: `would order ${lines.map((l) => `${l.sku} x ${l.qty}`).join(", ")} for ${po.deliveryDate}` };
-  const login = { id: 0, kind: "distributor" as const, firmUid: firm.uid, staffUid: null, name: "Instamart PO", phone: "" };
-  const placed = await placeDistOrder(login, { firmUid: firm.uid, lines, notes: `Instamart PO ${po.poNumber}`, deliveryDate: po.deliveryDate });
+  // booked by the store's sales officer (its sales contact in Customer Masters - Nehal for Instamart), as from the
+  // Salesforce app; the Dashboard shows it as theirs, marked AI (the notes start "Instamart PO")
+  const officer = await one<{ id: number; uid: string; name: string; phone: string }>(
+    `select l.id, s.uid, trim(s.first_name || ' ' || coalesce(s.last_name, '')) as name, l.phone
+     from fp_firm f join fp_staff s on s.uid = f.sales_contact_uid
+     join dist_login l on l.staff_uid = s.uid and l.kind = 'salesman' and l.active
+     where f.uid = $1 order by l.id limit 1`, [firm.uid]);
+  if (!officer) return record({ ...base, status: "failed", note: `${firm.name} has no sales officer with a Salesforce login to book it.` }, firm.uid);
+  if (opts.dryRun) return { ...base, status: "placed", note: `${officer.name} would order ${lines.map((l) => `${l.sku} x ${l.qty}`).join(", ")} for ${po.deliveryDate}` };
+  const login = { id: officer.id, kind: "salesman" as const, firmUid: null, staffUid: officer.uid, name: officer.name, phone: officer.phone };
+  const placed = await placeDistOrder(login, { firmUid: firm.uid, lines, notes: `${INSTAMART_NOTE} ${po.poNumber}`, deliveryDate: po.deliveryDate });
   if (!placed.ok) return record({ ...base, status: "failed", note: placed.error }, firm.uid);
   return record({ ...base, status: "placed", orderId: placed.orderId, note: `₹${placed.total.toLocaleString("en-IN")}` }, firm.uid);
 }
