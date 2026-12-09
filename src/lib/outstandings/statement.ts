@@ -75,6 +75,35 @@ export interface ResolvedRecipient {
   /** who it is delivered to - the same, unless test mode redirects it */
   actual: string;
   testMode: boolean;
+  /** copied in: the party's sales contact and their sales head, when they have an email (in test mode, who would be) */
+  cc: string[];
+  /** actually copied: the same, or none in test mode (everything then goes to the test recipient only) */
+  actualCc: string[];
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Who a party's statement is copied to: the sales contact of each customer on this Tally ledger (fp_firm.tally_name)
+ * and that person's reporting manager, the sales head. Anyone without a valid email is left out, and so is the
+ * party's own address.
+ */
+export async function salesCopies(ledgerName: string, partyEmail: string | null): Promise<string[]> {
+  const rows = await query<{ email: string | null; head: string | null }>(
+    `select distinct nullif(trim(s.email), '') as email, nullif(trim(m.email), '') as head
+       from fp_firm f join fp_staff s on s.uid = f.sales_contact_uid
+       left join fp_staff m on m.uid = s.reporting_manager_uid and m.active = 1
+      where f.tally_name = $1 and f.active = 1 and s.active = 1`,
+    [ledgerName],
+  );
+  const own = (partyEmail ?? "").trim().toLowerCase();
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    for (const e of [r.email, r.head]) {
+      if (e && EMAIL.test(e) && e.toLowerCase() !== own && !out.has(e.toLowerCase())) out.set(e.toLowerCase(), e);
+    }
+  }
+  return [...out.values()].slice(0, 6);
 }
 
 /**
@@ -83,16 +112,17 @@ export interface ResolvedRecipient {
  */
 export async function resolveRecipient(ledgerName: string): Promise<ResolvedRecipient> {
   const [settings, recipient] = await Promise.all([getSettings(), getRecipient(ledgerName)]);
-  if (settings.testMode) return { intended: recipient, actual: settings.testRecipientEmail, testMode: true };
+  const cc = await salesCopies(ledgerName, recipient);
+  if (settings.testMode) return { intended: recipient, actual: settings.testRecipientEmail, testMode: true, cc, actualCc: [] };
   if (!recipient) throw new Error(`No recipient email set for "${ledgerName}". Set one on the Statements page before sending live.`);
-  return { intended: recipient, actual: recipient, testMode: false };
+  return { intended: recipient, actual: recipient, testMode: false, cc, actualCc: cc };
 }
 
 async function logAttempt(ledgerName: string, r: ResolvedRecipient | null, status: "sent" | "failed", error: string | null) {
   await query(
-    `insert into os_email_log (ledger_name, intended_recipient, actual_recipient, test_mode, status, error)
-     values ($1, $2, $3, $4, $5, $6)`,
-    [ledgerName, r?.intended ?? "", r?.actual ?? "", r?.testMode ?? false, status, error],
+    `insert into os_email_log (ledger_name, intended_recipient, actual_recipient, test_mode, status, error, cc_recipients)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [ledgerName, r?.intended ?? "", r?.actual ?? "", r?.testMode ?? false, status, error, (r?.cc ?? []).join(", ")],
   );
 }
 
@@ -102,6 +132,8 @@ export interface SendResult {
   intendedRecipient?: string | null;
   actualRecipient?: string;
   testMode?: boolean;
+  /** copied in (in test mode: who would have been) */
+  cc?: string[];
   error?: string;
 }
 
@@ -114,12 +146,13 @@ export async function sendStatement(ledgerName: string, range?: DateRange): Prom
     const statement = await buildStatement(ledgerName, range);
     await sendMail({
       to: recipient.actual,
+      cc: recipient.actualCc,
       subject: statement.subject,
       html: statement.html,
       inlineImages: [{ name: "logo.jpg", contentType: "image/jpeg", contentBytes: logoBase64(), contentId: LOGO_CONTENT_ID }],
     });
     await logAttempt(ledgerName, recipient, "sent", null);
-    return { ledgerName, success: true, intendedRecipient: recipient.intended, actualRecipient: recipient.actual, testMode: recipient.testMode };
+    return { ledgerName, success: true, intendedRecipient: recipient.intended, actualRecipient: recipient.actual, testMode: recipient.testMode, cc: recipient.cc };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     await logAttempt(ledgerName, recipient, "failed", message).catch(() => undefined);
