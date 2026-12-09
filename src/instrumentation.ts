@@ -26,7 +26,7 @@ export async function register() {
   g.__subscriptionTimer = setInterval(tick, 10 * 60 * 1000);
   setTimeout(tick, 30 * 1000);
 
-  // Instamart PO mails -> orders (src/lib/instamart/mail.ts): every 2 minutes, only with INSTAMART_PO=on
+  // Instamart PO mails -> orders (src/lib/instamart/mail.ts): every 10 minutes, only with INSTAMART_PO=on
   const im = globalThis as { __instamartTimer?: NodeJS.Timeout };
   if (process.env.INSTAMART_PO === "on" && !im.__instamartTimer) {
     const readPos = async () => {
@@ -38,7 +38,7 @@ export async function register() {
         console.error("[instamart] run failed:", e instanceof Error ? e.message : e);
       }
     };
-    im.__instamartTimer = setInterval(readPos, 2 * 60 * 1000);
+    im.__instamartTimer = setInterval(readPos, 10 * 60 * 1000);
     setTimeout(readPos, 60 * 1000);
   }
 
