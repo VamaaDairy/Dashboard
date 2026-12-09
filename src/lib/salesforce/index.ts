@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { one, query } from "@/lib/db";
 import { distFromRequest, distLogin, type DistLogin } from "@/lib/distributor";
 import { empFromRequest } from "@/lib/employee";
+import type { Outcome } from "./outcomes";
 
 /** A check-in is allowed (and the visit counts as physically verified) only this close to the store's saved location. */
 export const VISIT_RADIUS_M = 250;
@@ -264,25 +265,45 @@ export async function checkIn(
   }
 }
 
-const OUTCOMES = ["order", "no_order", "shop_closed", "follow_up"] as const;
-export type Outcome = (typeof OUTCOMES)[number];
-export const isOutcome = (v: unknown): v is Outcome => (OUTCOMES as readonly unknown[]).includes(v);
+export { isOutcome, type Outcome } from "./outcomes";
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function checkOut(
   login: SfLogin,
-  input: { visitId: number; lat: unknown; lng: unknown; outcome: Outcome; notes?: string | null },
+  input: {
+    visitId: number; lat: unknown; lng: unknown; outcome: Outcome; notes?: string | null;
+    /** the outlet's next order: when (yyyy-mm-dd, today up to 90 days on) and about how much */
+    nextOrderOn?: unknown; nextOrderValue?: unknown;
+    complaint?: string | null;
+  },
 ): Promise<Result> {
   const notes = (input.notes ?? "").trim().slice(0, 500) || null;
+  const complaint = (input.complaint ?? "").trim().slice(0, 500) || null;
   // an "order" outcome needs an order booked during this visit
   if (input.outcome === "order") {
     const has = await one(`select 1 from fp_booking_order where sf_visit_id = $1`, [input.visitId]);
-    if (!has) return { ok: false, error: "No order was booked in this visit. Pick another outcome, or place the order." };
+    if (!has) return { ok: false, error: "No order was booked in this visit. Pick another response, or place the order." };
+  }
+  let nextOn: string | null = null;
+  if (input.nextOrderOn != null && input.nextOrderOn !== "") {
+    if (typeof input.nextOrderOn !== "string" || !YMD.test(input.nextOrderOn)) return { ok: false, error: "Pick the next order date again." };
+    const ok = await one(`select 1 where $1::date between ${IST_TODAY} and ${IST_TODAY} + 90`, [input.nextOrderOn]);
+    if (!ok) return { ok: false, error: "The next order date must be from today up to 90 days on." };
+    nextOn = input.nextOrderOn;
+  }
+  let nextValue: number | null = null;
+  if (input.nextOrderValue != null && input.nextOrderValue !== "") {
+    const n = Number(input.nextOrderValue);
+    if (!Number.isFinite(n) || n < 0 || n > 10_000_000) return { ok: false, error: "Enter the expected order value in rupees." };
+    nextValue = Math.round(n * 100) / 100 || null;
   }
   const here = validPoint(input.lat, input.lng);
   const r = await query(
-    `update sf_visit set check_out_at = now(), out_lat = $3, out_lng = $4, outcome = $5, notes = $6
+    `update sf_visit set check_out_at = now(), out_lat = $3, out_lng = $4, outcome = $5, notes = $6,
+            next_order_on = $7, next_order_value = $8, complaint = $9
       where id = $1 and staff_uid = $2 and check_out_at is null returning id`,
-    [input.visitId, login.staffUid, here ? input.lat : null, here ? input.lng : null, input.outcome, notes],
+    [input.visitId, login.staffUid, here ? input.lat : null, here ? input.lng : null, input.outcome, notes, nextOn, nextValue, complaint],
   );
   return r.length ? { ok: true } : { ok: false, error: "This visit is not open." };
 }
@@ -316,7 +337,14 @@ export async function savePings(staffUid: string, pings: Ping[]): Promise<number
 
 // ---------------------------------------------------------------- activity (the officer's own recent days)
 
-export interface SfDayLog extends SfDay { km: number; firstPing: string | null; lastPing: string | null }
+export interface SfDayLog extends SfDay {
+  km: number; firstPing: string | null; lastPing: string | null;
+  /** how the day's visits went: response -> visits */
+  responses: Record<string, number>;
+  /** visits where the outlet said when it would order next, and the rupees expected */
+  projected: number; projectedValue: number;
+  complaints: number;
+}
 
 export async function activity(staffUid: string, days: number): Promise<SfDayLog[]> {
   const n = Math.min(Math.max(Math.floor(days) || 7, 1), 31);
@@ -333,6 +361,11 @@ export async function activity(staffUid: string, days: number): Promise<SfDayLog
             (select count(*)::int from sf_visit v where v.staff_uid = $1 and v.work_date = d.day and v.verified) as verified,
             (select count(*)::int from fp_booking_order o join sf_visit v on v.id = o.sf_visit_id where v.staff_uid = $1 and v.work_date = d.day) as orders,
             (select coalesce(sum(o.total_cost), 0)::float from fp_booking_order o join sf_visit v on v.id = o.sf_visit_id where v.staff_uid = $1 and v.work_date = d.day) as "orderValue",
+            coalesce((select jsonb_object_agg(r.outcome, r.n) from (select outcome, count(*)::int as n from sf_visit v
+                       where v.staff_uid = $1 and v.work_date = d.day and v.outcome is not null group by outcome) r), '{}'::jsonb) as responses,
+            (select count(*)::int from sf_visit v where v.staff_uid = $1 and v.work_date = d.day and (v.next_order_on is not null or v.next_order_value is not null)) as projected,
+            (select coalesce(sum(v.next_order_value), 0)::float from sf_visit v where v.staff_uid = $1 and v.work_date = d.day) as "projectedValue",
+            (select count(*)::int from sf_visit v where v.staff_uid = $1 and v.work_date = d.day and v.complaint is not null) as complaints,
             coalesce((select sum(2 * 6371 * asin(sqrt(least(1, sin(radians(t.lat - t.plat) / 2) ^ 2
                       + cos(radians(t.plat)) * cos(radians(t.lat)) * sin(radians(t.lng - t.plng) / 2) ^ 2))))
                       from trail t where t.day = d.day and t.plat is not null), 0)::float as km,

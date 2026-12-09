@@ -5,6 +5,7 @@ import { OfficerMapView, type Outlet } from "@/components/salesforce/OfficerMapV
 import { plannedRoute, salesDay, salesMonth } from "@/lib/salesforce/profile";
 import { GROUPS, GROUP_LABEL, salesReport, type Group, type SalesFilter } from "@/lib/salesforce/report";
 import { monthStart, targetMonths } from "@/lib/salesforce/targets";
+import { OUTCOME_LABEL, OUTCOMES } from "@/lib/salesforce/outcomes";
 import { cn } from "@/lib/utils";
 
 /**
@@ -53,7 +54,7 @@ export async function OfficerDay({ uid, date, href, who }: {
   const planVisited = plan.stops.filter((x) => x.visited).length;
   const outlets: Outlet[] = day.parties.map((p) => ({
     uid: p.uid, name: p.name, kind: p.kind, retail: p.retail, parent: p.parent, area: p.area, lat: p.lat, lng: p.lng, state: p.state,
-    visit: p.visit ? { inAt: p.visit.inAt, verified: p.visit.verified, distanceM: p.visit.distanceM, outcome: p.visit.outcome } : null,
+    visit: p.visit,
     orders: p.orders.map((o) => ({ uid: o.uid, orderId: o.orderId, value: o.value, placedBy: o.placedBy, by: o.by })),
   }));
   const fig = (label: string, value: string, note?: string) => (
@@ -97,6 +98,8 @@ export async function OfficerDay({ uid, date, href, who }: {
         otherVisits={day.otherVisits}
       />
 
+      <VisitResponses visits={day.visits} />
+
       {plan.stops.length ? (
         <Card title="Planned route" note={`Their beats for this weekday (${plan.beats.join(", ")}), in walking order from where they punched in${plan.unplaced ? ` · ${plan.unplaced} without a location` : ""}`}>
           <ol className="grid gap-x-8 text-[13px] sm:grid-cols-2">
@@ -111,6 +114,48 @@ export async function OfficerDay({ uid, date, href, who }: {
         </Card>
       ) : null}
     </>
+  );
+}
+
+const shortDay = (d: string) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+
+/**
+ * What each outlet said on the day's visits, as the officer recorded it at check-out: the response (order taken, already
+ * has stock, not interested...), the next order it expects, a remark and any complaint. The counts first, then visit by visit.
+ */
+function VisitResponses({ visits }: { visits: Awaited<ReturnType<typeof salesDay>>["visits"] }) {
+  if (!visits.length) return null;
+  const count = (o: string) => visits.filter((v) => v.outcome === o).length;
+  const projected = visits.filter((v) => v.nextOrderOn || v.nextOrderValue);
+  const projectedValue = projected.reduce((a, v) => a + (v.nextOrderValue ?? 0), 0);
+  const complaints = visits.filter((v) => v.complaint).length;
+  const open = visits.filter((v) => !v.outAt).length;
+  const parts = [
+    ...OUTCOMES.map((o) => [OUTCOME_LABEL[o], count(o)] as const).filter(([, n]) => n > 0),
+    ...(open ? [["Still checked in", open] as const] : []),
+  ];
+  return (
+    <Card title="Visit responses" note={parts.map(([l, n]) => `${l} ${n}`).join(" · ")}>
+      <div className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
+        <Fact label="Visits" value={visits.length} />
+        <Fact label="Orders taken" value={count("order")} note={visits.some((v) => v.value) ? inr(visits.reduce((a, v) => a + v.value, 0)) : undefined} />
+        <Fact label="Next orders expected" value={projected.length} note={projectedValue ? `about ${inr(projectedValue)}` : undefined} />
+        <Fact label="Complaints" value={complaints} />
+      </div>
+      <Table head={["Time", "Outlet", "Response", "Ordered", "Next order", "Remark", "Complaint"]} right={[3]}>
+        {visits.map((v) => (
+          <tr key={v.id}>
+            <td className={`${td} whitespace-nowrap tabular-nums`}>{time(v.inAt)}</td>
+            <td className={td}><Link href={`/customers/firm/${v.firm}`} className="hover:underline">{v.store}</Link></td>
+            <td className={`${td} whitespace-nowrap`}>{v.outcome ? OUTCOME_LABEL[v.outcome] ?? v.outcome : v.outAt ? "" : "Checked in"}</td>
+            <td className={tdNum}>{v.value ? inr(v.value) : ""}</td>
+            <td className={`${td} whitespace-nowrap`}>{[v.nextOrderOn ? shortDay(v.nextOrderOn) : null, v.nextOrderValue ? inr(v.nextOrderValue) : null].filter(Boolean).join(", ")}</td>
+            <td className={`${td} text-foreground/80`}>{v.notes ?? ""}</td>
+            <td className={td}>{v.complaint ?? ""}</td>
+          </tr>
+        ))}
+      </Table>
+    </Card>
   );
 }
 
