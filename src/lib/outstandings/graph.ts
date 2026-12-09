@@ -66,11 +66,14 @@ export interface InlineImageAttachment {
 
 export async function sendMail({
   to,
+  cc,
   subject,
   html,
   inlineImages,
 }: {
   to: string
+  /** copied in, each on its own (none when empty) */
+  cc?: string[]
   subject: string
   html: string
   inlineImages?: InlineImageAttachment[]
@@ -91,6 +94,7 @@ export async function sendMail({
           subject,
           body: { contentType: "HTML", content: html },
           toRecipients: [{ emailAddress: { address: to } }],
+          ...(cc?.length ? { ccRecipients: cc.map((address) => ({ emailAddress: { address } })) } : {}),
           attachments: inlineImages?.map((img) => ({
             "@odata.type": "#microsoft.graph.fileAttachment",
             name: img.name,

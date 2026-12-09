@@ -214,6 +214,7 @@ export function Statements({ debtors, settings: initial }: { debtors: Debtor[]; 
                       </div>
                       {r?.result && !r.result.success ? <p className="mt-1 text-right text-xs text-red-600">{r.result.error}</p> : null}
                       {r?.result?.success && r.result.testMode ? <p className="mt-1 text-right text-xs text-tertiary-foreground">test mode → {r.result.actualRecipient}</p> : null}
+                      {r?.result?.success && r.result.cc?.length ? <p className="mt-1 text-right text-xs text-tertiary-foreground">{r.result.testMode ? "would copy" : "copied"}: {r.result.cc.join(", ")}</p> : null}
                     </td>
                   </tr>
                 );
@@ -408,6 +409,13 @@ function LedgerBody({ name, onSaved }: { name: string; onSaved: (name: string, e
               ? result.testMode ? `Test mode is on - sent to ${result.actualRecipient} instead of ${result.intendedRecipient || "the party"}.` : `Sent to ${result.actualRecipient}.`
               : result.error}
           </p>
+          {result.success ? (
+            <p className="mt-1 text-tertiary-foreground">
+              {result.cc?.length
+                ? `${result.testMode ? "Would copy" : "Copied to"} the sales contact and sales head: ${result.cc.join(", ")}.`
+                : "No sales contact or sales head email for this party, so no copy."}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
