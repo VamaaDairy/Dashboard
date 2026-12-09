@@ -4,7 +4,7 @@ import { getGraphToken } from "@/lib/outstandings/graph";
 import { placePo, readPoExcel, type PoResult } from "./po";
 
 /**
- * The Instamart PO trigger: every couple of minutes (src/instrumentation.ts) the mailbox the POs come to is read through
+ * The Instamart PO trigger: every 10 minutes (src/instrumentation.ts) the mailbox the POs come to is read through
  * Microsoft Graph (the Dashboard's own Azure app, application permission Mail.Read), and each new PO mail from
  * noreply@insta-sellers.com is placed as orders (src/lib/instamart/po.ts). Each mail is read once (instamart_mail).
  *
