@@ -86,19 +86,13 @@ export const ROUTES: SheetRoute[] = [
     ],
   },
   {
-    // the city office's own round, in the order of the handwritten list (9 Dec): Katora Talab and Kalibadi, the office
-    // (where Raipur 1 and 2 drop this round's stock), Bhanpuri and Birgaon, then the city - Instamart, SKM, the
-    // restaurants - ending at SKM Pandri. No delivery times yet: each stop when the vehicle gets there. Pins from the
+    // the city office's own round, in the order of the handwritten lists (9 Dec): the city first - Instamart, SKM,
+    // the restaurants - from Instamart Devendra Nagar to SKM Pandri, then Katora Talab and Kalibadi, the office
+    // (where Raipur 1 and 2 drop this round's stock), Bhanpuri and Birgaon. No delivery times yet: each stop when the vehicle gets there. Pins from the
     // customer master's GPS tags; the two Instamart stores sit at the centre of their area until tagged on site.
     id: "raipur-office", name: "Raipur Office", inOrder: true,
     depot: { name: "Gaia Fresh Raipur office", area: "Pandri", phone: "9201593537", segment: "", slot: "", open: null, close: null, hold: 0, lat: 21.2558427, lng: 81.6459396 },
     stops: [
-      { name: "Anantra Mart KT", area: "Katora Talab", phone: "7880008073", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2284187, lng: 81.6548818 },
-      { name: "Padma departmental store", area: "Kalibadi Chowk", phone: "9329773677", segment: "GT", slot: "", open: null, close: null, hold: 5, lat: 21.2328985, lng: 81.63965777 },
-      { name: "Gaia Fresh Raipur Office (Vamaa Dairy)", area: "Pandri (Gaia outlet)", phone: "9201593537", segment: "GFF", slot: "", open: null, close: null, hold: 15, lat: 21.2558427, lng: 81.6459396 },
-      { name: "Shree Mega Mart-Bhanpuri", area: "Bhanpuri", phone: "9691698877", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2904699, lng: 81.6361212 },
-      { name: "SKM-Birgaon", area: "Birgaon", phone: "9358387881", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.30613597, lng: 81.62939731 },
-      { name: "Shree Mega Mart-Birgaon", area: "Birgaon", phone: "6263543578", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.308925, lng: 81.6363524 },
       { name: "Swinsta Ent Pvt Ltd - Devendra Nagar", area: "Instamart Devendra Nagar", phone: "8319800125", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2581472, lng: 81.6467162 },
       { name: "SKM-Devendra Nagar", area: "Devendra Nagar", phone: "9340393774", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2624302, lng: 81.64348427 },
       { name: "Sukh Sagar Restaurants", area: "Sukh Sagar, Phool Chowk", phone: "9425204192", segment: "IT", slot: "", open: null, close: null, hold: 5, lat: 21.2424744, lng: 81.633224 },
@@ -111,6 +105,12 @@ export const ROUTES: SheetRoute[] = [
       { name: "Tao Hospitality Private Limited", area: "Ashokaratan", phone: "9545663883", segment: "Institution", slot: "", open: null, close: null, hold: 5, lat: 21.2593406, lng: 81.6756016 },
       { name: "SKM-Vidhansabha", area: "Vidhansabha", phone: "7999451363", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.27839915, lng: 81.69904958 },
       { name: "SKM-Pandri", area: "Pandri", phone: "9680410358", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2529313, lng: 81.65056463 },
+      { name: "Anantra Mart KT", area: "Katora Talab", phone: "7880008073", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2284187, lng: 81.6548818 },
+      { name: "Padma departmental store", area: "Kalibadi Chowk", phone: "9329773677", segment: "GT", slot: "", open: null, close: null, hold: 5, lat: 21.2328985, lng: 81.63965777 },
+      { name: "Gaia Fresh Raipur Office (Vamaa Dairy)", area: "Pandri (Gaia outlet)", phone: "9201593537", segment: "GFF", slot: "", open: null, close: null, hold: 15, lat: 21.2558427, lng: 81.6459396 },
+      { name: "Shree Mega Mart-Bhanpuri", area: "Bhanpuri", phone: "9691698877", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.2904699, lng: 81.6361212 },
+      { name: "SKM-Birgaon", area: "Birgaon", phone: "9358387881", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.30613597, lng: 81.62939731 },
+      { name: "Shree Mega Mart-Birgaon", area: "Birgaon", phone: "6263543578", segment: "MFS", slot: "", open: null, close: null, hold: 5, lat: 21.308925, lng: 81.6363524 },
     ],
     off: [],
   },
