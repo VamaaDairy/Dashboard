@@ -349,6 +349,8 @@ export async function placeDistOrder(
     demandIds?: number[];
     /** a partner offer's coupon code (Marketing > Offers in the Dashboard) */
     code?: string | null;
+    /** YYYY-MM-DD the goods go out; the day after it is placed when not given (an Instamart PO gives its own) */
+    deliveryDate?: string | null;
   },
 ): Promise<PlaceResult> {
   // a retailer sends its requirement to its distributor instead (src/lib/distributor/demands.ts). Until every retailer
@@ -410,7 +412,7 @@ export async function placeDistOrder(
           total_cost, dealer_cost, status, current_status, reference, from_firm_uid, to_firm_uid, staff_uid,
           app_kind, app_login_id, app_notes, sf_visit_id, delivery_date)
        values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-               (now() at time zone 'Asia/Kolkata')::date + 1)
+               coalesce($18::date, (now() at time zone 'Asia/Kolkata')::date + 1))
        returning uid`,
       [
         n, type, now, now.toISOString().slice(0, 10), lines.length, Math.ceil(now.getDate() / 7), totalQty,
@@ -420,6 +422,7 @@ export async function placeDistOrder(
         login.kind, login.id || null, notes || null,
         // the store visit a sales officer booked it during
         input.visitId ?? null,
+        input.deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(input.deliveryDate) ? input.deliveryDate : null,
       ],
     );
     const orderUid = ins.rows[0].uid;
