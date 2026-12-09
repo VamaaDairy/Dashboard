@@ -91,6 +91,8 @@ export interface ChainOrder {
   retail: boolean;
   appKind: string | null;
   bookedBy: string | null;
+  /** the order's notes ("Instamart PO ..." when placed from an Instamart PO) */
+  notes: string | null;
   items: number;
   value: number;
   status: string;
@@ -132,7 +134,7 @@ export async function chainProfile(ledger: string): Promise<ChainProfile | null>
     query<ChainOrder>(
       `select b.uid, b.order_id as "orderId", b.booking_time as at, f.name as store, f.uid as "storeUid",
               coalesce(upper(ch.channel_code) = 'RT', false) as retail, b.app_kind as "appKind",
-              nullif(trim(concat_ws(' ', st.first_name, st.last_name)), '') as "bookedBy",
+              nullif(trim(concat_ws(' ', st.first_name, st.last_name)), '') as "bookedBy", b.app_notes as notes,
               coalesce(b.total_item, 0)::int as items, coalesce(b.total_cost, 0)::float as value, b.status,
               to_char(b.delivery_date, 'YYYY-MM-DD') as "deliveryDate"
          from fp_booking_order b join fp_firm f on f.uid = b.from_firm_uid left join fp_channel ch on ch.uid = f.channel_uid

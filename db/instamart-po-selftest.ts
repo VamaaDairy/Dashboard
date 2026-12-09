@@ -21,6 +21,7 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
   const { one, query, pool } = await import("@/lib/db");
   const { readPoExcel, placePo, poDate } = await import("@/lib/instamart/po");
   const { isPoMail } = await import("@/lib/instamart/mail");
+  const { placedVia } = await import("@/app/app-orders/parts");
   const tag = `t${Date.now().toString().slice(-6)}`;
 
   // 1. the Excel, from the real sample mails when given
@@ -65,7 +66,19 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     deliveryDate: extra.deliveryDate ?? day, lines: lines.map(([code, qty]) => ({ code, desc: code, qty, rate: 1 })),
   });
   const made: string[] = [];
+  let officer: { uid: string } | null = null;
+  let officerLogin = 0;
   try {
+    // the store has no sales officer yet: nobody to book it
+    const none = await placePo(po("0", [[`9${tag}1`, 24]], { deliveryDate: "2031-01-14" }), "msg-0");
+    check(none.status === "failed" && /sales officer/.test(none.note ?? ""), `with no sales officer it is not placed (${none.note})`);
+    // its sales officer, with a Salesforce login
+    officer = (await one<{ uid: string }>(
+      `insert into fp_staff (uid, first_name, country_code, designation_uid, firm_uid, active)
+       select gen_random_uuid(), $1, country_code, designation_uid, firm_uid, 1 from fp_staff limit 1 returning uid`, [`Nehal${tag}`]))!;
+    officerLogin = (await one<{ id: number }>(`insert into dist_login (kind, staff_uid, phone, pin_hash) values ('salesman', $1, $2, 'x') returning id`, [officer.uid, `9${Date.now().toString().slice(-9)}`]))!.id;
+    await query(`update fp_firm set sales_contact_uid = $2 where uid = $1`, [firm.uid, officer.uid]);
+
     const dry = await placePo(po("1", [[`9${tag}1`, 24], [`9${tag}2`, 2]]), null, { dryRun: true });
     check(dry.status === "placed" && !(await one(`select 1 from instamart_po where po_number = $1`, [`PO-${tag}-1`])) && !(await one(`select 1 from fp_booking_order where from_firm_uid = $1`, [firm.uid])),
       `a dry run writes nothing (${dry.note})`);
@@ -77,6 +90,11 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     if (b) made.push(b.uid);
     check(b?.delivery === day, `for the PO's delivery date (${b?.delivery})`);
     check(b?.notes === `Instamart PO PO-${tag}-1`, `marked with the PO number (${b?.notes})`);
+    const by = await one<{ kind: string; staff: string; login: number }>(`select app_kind as kind, staff_uid::text as staff, app_login_id as login from fp_booking_order where uid = $1`, [b?.uid]);
+    check(by?.kind === "salesman" && by.staff === officer.uid && Number(by.login) === officerLogin, "booked by the store's sales officer, from their login");
+    const shown = placedVia({ appKind: "salesman", bookedBy: `Nehal${tag}`, notes: b?.notes });
+    check(shown === `Sales officer Nehal${tag} · AI`, `the Dashboard shows it as theirs, marked AI ("${shown}")`);
+    check(placedVia({ appKind: "salesman", bookedBy: "Nehal", notes: "call before 9" }) === "Sales officer Nehal", "their own orders are not marked AI");
     const lines = await query<{ sku: string; qty: number; rate: number }>(
       `select p.sku_code as sku, i.quantity::float as qty, i.selling_price::float as rate from fp_booking_order_item i join fp_product p on p.uid = i.product_uid where i.booking_order_uid = $1 order by 1`, [b?.uid]);
     check(JSON.stringify(lines.map((l) => [l.sku, l.qty])) === JSON.stringify([["T-GOLD", 2], ["T-MILK", 24]]), `the products and pieces (${JSON.stringify(lines)})`);
@@ -96,7 +114,7 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     const old = await placePo(po("5", [[`9${tag}1`, 12]], { deliveryDate: "2020-01-01" }), "msg-5");
     check(old.status === "skipped" && /passed/.test(old.note ?? ""), `a PO whose delivery day has gone is not ordered (${old.note})`);
     const saved = await query<{ status: string }>(`select status from instamart_po where po_number like $1 order by po_number`, [`PO-${tag}-%`]);
-    check(saved.map((s) => s.status).join(",") === "placed,skipped,failed,failed,skipped",`every PO read is kept with what happened (${saved.map((s) => s.status)})`);
+    check(saved.map((s) => s.status).join(",") === "failed,placed,skipped,failed,failed,skipped",`every PO read is kept with what happened (${saved.map((s) => s.status)})`);
 
     // 3. only Instamart's PO mails
     check(isPoMail({ subject: "DSD PO || Swinsta Ent Pvt Ltd - Purnea - VAMAA DAIRY PRIVATE LIMITED - Raipur", from: { emailAddress: { address: "noreply@insta-sellers.com" } } }), "a DSD PO mail from Instamart is taken");
@@ -116,6 +134,8 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     await query(`delete from fp_slab_rate where slab_uid = $1`, [slab.uid]);
     await query(`delete from fp_slab where uid = $1`, [slab.uid]);
     await query(`delete from fp_firm where uid = $1`, [firm.uid]);
+    if (officerLogin) await query(`delete from dist_login where id = $1`, [officerLogin]);
+    if (officer) await query(`delete from fp_staff where uid = $1`, [officer.uid]);
     await pool.end();
   }
   console.log(failures ? `${failures} FAILED` : "instamart po selftest: all passed");

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { Pill } from "@/components/cn/ui";
 import { cn } from "@/lib/utils";
+import { isAiOrder } from "@/lib/instamart/note";
 import { STATUS_LABEL } from "@/lib/shop/pricing";
 import { STEP_LABEL, type OrderStep } from "@/lib/dispatch/steps";
 
@@ -38,9 +39,10 @@ export function StepPill({ step }: { step: OrderStep }) {
 
 /** "Retailer app" / "Distributor app" / "Sales officer <name>": how a trade order came in. */
 /** Who put the order in: the buyer itself (in its app), a sales officer (named), or the office (portal). */
-export function placedVia(o: { appKind: string | null; bookedBy: string | null }) {
+export function placedVia(o: { appKind: string | null; bookedBy: string | null; notes?: string | null }) {
   if (!o.appKind) return "Portal";
-  if (o.appKind === "salesman") return `Sales officer${o.bookedBy ? ` ${o.bookedBy}` : ""}`;
+  // booked for the officer from an Instamart PO mail (src/lib/instamart)
+  if (o.appKind === "salesman") return `Sales officer${o.bookedBy ? ` ${o.bookedBy}` : ""}${isAiOrder(o.notes) ? " · AI" : ""}`;
   return o.appKind === "retailer" ? "Retailer (own app)" : "Distributor (own app)";
 }
 
