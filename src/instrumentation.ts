@@ -26,6 +26,22 @@ export async function register() {
   g.__subscriptionTimer = setInterval(tick, 10 * 60 * 1000);
   setTimeout(tick, 30 * 1000);
 
+  // Instamart PO mails -> orders (src/lib/instamart/mail.ts): every 2 minutes, only with INSTAMART_PO=on
+  const im = globalThis as { __instamartTimer?: NodeJS.Timeout };
+  if (process.env.INSTAMART_PO === "on" && !im.__instamartTimer) {
+    const readPos = async () => {
+      try {
+        const { runInstamartPo } = await import("@/lib/instamart/mail");
+        const r = await runInstamartPo();
+        if (r.error) console.error("[instamart]", r.error);
+      } catch (e) {
+        console.error("[instamart] run failed:", e instanceof Error ? e.message : e);
+      }
+    };
+    im.__instamartTimer = setInterval(readPos, 2 * 60 * 1000);
+    setTimeout(readPos, 60 * 1000);
+  }
+
   // our copy of Tally (src/lib/tally/sync.ts): every minute, copy whatever changed in Tally. TALLY_SYNC=off stops it.
   if (process.env.TALLY_SYNC === "off") return;
   const t = globalThis as { __tallyTimer?: NodeJS.Timeout };
