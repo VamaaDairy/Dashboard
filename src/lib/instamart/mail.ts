@@ -42,10 +42,17 @@ export async function runInstamartPo(): Promise<PoRun> {
         ? new Date(new Date(last.at).getTime() - 60 * 60_000) // an hour back, for mail that arrives late
         : process.env.INSTAMART_PO_SINCE ? new Date(`${process.env.INSTAMART_PO_SINCE}T00:00:00+05:30`) : new Date(Date.now() - 2 * 86_400_000);
       const box = encodeURIComponent(mailbox);
-      const list = await graph<{ value: GraphMessage[] }>(
-        `/users/${box}/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${since.toISOString()}`)}&$orderby=receivedDateTime asc&$top=100&$select=id,subject,receivedDateTime,from`);
+      // only Instamart's mail, asked of Graph itself (the mailbox gets many others), every page of it
+      const filter = `receivedDateTime ge ${since.toISOString()} and from/emailAddress/address eq '${SENDER}'`;
+      const mails: GraphMessage[] = [];
+      let next: string | null = `/users/${box}/messages?$filter=${encodeURIComponent(filter)}&$orderby=receivedDateTime asc&$top=50&$select=id,subject,receivedDateTime,from`;
+      while (next) {
+        const page: { value: GraphMessage[]; "@odata.nextLink"?: string } = await graph(next);
+        mails.push(...page.value);
+        next = page["@odata.nextLink"]?.replace("https://graph.microsoft.com/v1.0", "") ?? null;
+      }
       const out: PoRun = { ran: true, mails: 0, results: [] };
-      for (const m of list.value.filter(isPoMail)) {
+      for (const m of mails.filter(isPoMail)) {
         if (await one(`select 1 from instamart_mail where message_id = $1`, [m.id])) continue;
         const files = await graph<{ value: GraphAttachment[] }>(`/users/${box}/messages/${encodeURIComponent(m.id)}/attachments`);
         const xlsx = files.value.filter((a) => a["@odata.type"] === "#microsoft.graph.fileAttachment" && /\.xlsx$/i.test(a.name) && a.contentBytes);
