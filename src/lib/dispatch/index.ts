@@ -35,12 +35,21 @@ export function plant(): { name: string; lat: number; lng: number } {
   return { name: "Gaia Plant, Tum Gaon", lat: set ? lat : 21.1809625, lng: set ? lng : 82.1318281 };
 }
 
-/** Pins in the shortest order to visit from the plant (straight-line distances); points without a pin keep their place at the end. */
-export function orderFromPlant<T extends { lat: number | null; lng: number | null }>(points: T[]): T[] {
+type Start = { name: string; lat: number; lng: number };
+
+/** Where a route's trips set out from and come back to: its own start (Raipur Office: House of Gaia, Pandri), else the plant. */
+export async function routeStart(routeId: number | null): Promise<Start> {
+  if (routeId === null) return plant();
+  const r = await one<Start>(`select start_name as name, start_lat as lat, start_lng as lng from route_order_route where id = $1 and start_lat is not null and start_lng is not null`, [routeId]);
+  return r ?? plant();
+}
+
+/** Pins in the shortest order to visit from the start (straight-line distances); points without a pin keep their place at the end. */
+export function orderFromPlant<T extends { lat: number | null; lng: number | null }>(points: T[], from: Start = plant()): T[] {
   const pinned = points.filter((p) => p.lat !== null && p.lng !== null) as Array<T & { lat: number; lng: number }>;
   const rest = points.filter((p) => p.lat === null || p.lng === null);
   if (pinned.length < 2) return [...pinned, ...rest];
-  const all = [plant(), ...pinned];
+  const all = [from, ...pinned];
   const d = all.map((a) => all.map((b) => haversine(a, b)));
   return [...shortestPath(d).map((k) => pinned[k - 1]), ...rest];
 }
@@ -137,7 +146,7 @@ export interface TripStop {
 
 export interface Trip {
   id: number;
-  /** where the truck sets out from (the plant) */
+  /** where the truck sets out from: the plant, or the route's own start (Raipur Office) */
   origin: { name: string; lat: number; lng: number };
   date: string;
   routeId: number | null;
@@ -179,13 +188,16 @@ const TRIP_SELECT = `
                                   from fp_booking_order_item i join fp_product p on p.uid = i.product_uid where i.booking_order_uid = b.uid), '[]'::json)
            ) order by s.seq)
            from dist_trip_stop s join fp_booking_order b on b.uid = s.order_uid join fp_firm f on f.uid = b.from_firm_uid
-          where s.trip_id = t.id), '[]'::json) as stops
+          where s.trip_id = t.id), '[]'::json) as stops,
+         case when ro.start_lat is not null and ro.start_lng is not null then json_build_object('name', ro.start_name, 'lat', ro.start_lat, 'lng', ro.start_lng) end as start
     from dist_trip t
-    left join shop_rider r on r.id = t.transporter_id`;
+    left join shop_rider r on r.id = t.transporter_id
+    left join route_order_route ro on ro.id = t.route_id`;
 
-const finish = (t: Omit<Trip, "qty" | "total" | "origin">): Trip => ({
+type TripRow = Omit<Trip, "qty" | "total" | "origin"> & { start?: Start | null };
+const finish = ({ start, ...t }: TripRow): Trip => ({
   ...t,
-  origin: plant(),
+  origin: start ?? plant(),
   createdAt: new Date(t.createdAt).toISOString(),
   startedAt: t.startedAt ? new Date(t.startedAt).toISOString() : null,
   endedAt: t.endedAt ? new Date(t.endedAt).toISOString() : null,
@@ -194,12 +206,12 @@ const finish = (t: Omit<Trip, "qty" | "total" | "origin">): Trip => ({
 });
 
 export async function tripsOn(date: string): Promise<Trip[]> {
-  return (await query<Omit<Trip, "qty" | "total" | "origin">>(`${TRIP_SELECT} where t.trip_date = $1 and t.status <> 'cancelled' order by t.route_name, t.id`, [date])).map(finish);
+  return (await query<TripRow>(`${TRIP_SELECT} where t.trip_date = $1 and t.status <> 'cancelled' order by t.route_name, t.id`, [date])).map(finish);
 }
 
 /** The day's trips (not cancelled), and any trip still on the road from another day: what the Live view follows. */
 export async function liveTrips(date: string): Promise<Trip[]> {
-  return (await query<Omit<Trip, "qty" | "total" | "origin">>(
+  return (await query<TripRow>(
     `${TRIP_SELECT} where (t.trip_date = $1 and t.status <> 'cancelled') or t.status = 'on_the_way'
       order by (t.status = 'on_the_way') desc, (t.status = 'planned') desc, t.route_name, t.id`,
     [date],
@@ -207,7 +219,7 @@ export async function liveTrips(date: string): Promise<Trip[]> {
 }
 
 export async function getTrip(id: number): Promise<Trip | null> {
-  const t = await one<Omit<Trip, "qty" | "total" | "origin">>(`${TRIP_SELECT} where t.id = $1`, [id]);
+  const t = await one<TripRow>(`${TRIP_SELECT} where t.id = $1`, [id]);
   return t ? finish(t) : null;
 }
 
@@ -279,7 +291,7 @@ export async function createTrip(input: TripInput, who: string, opts: { confirme
   const confirmed = opts.confirmed ?? true;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { ok: false, error: "Pick the day." };
   const uids = [...new Set(input.orderUids)];
-  const ordered = await byRoadFromPlant(uids);
+  const ordered = await byRoadFromPlant(uids, await routeStart(input.routeId));
   return tx(async (c) => {
     const bad = await checkOrders(c, uids, null);
     if (bad) return { ok: false as const, error: bad };
@@ -292,7 +304,7 @@ export async function createTrip(input: TripInput, who: string, opts: { confirme
         (input.vehicleNo?.trim().toUpperCase() || tr.vehicle || null), input.notes?.trim().slice(0, 300) || null, who, confirmed],
     );
     const id = rows[0].id;
-    // the stops in the shortest way round from the plant by road (byRoadFromPlant); the office can still reorder them
+    // the stops in their fixed stop order, then the shortest way round from the route's start by road (byRoadFromPlant); the office can still reorder them
     let seq = 0;
     for (const uid of ordered) await c.query(`insert into dist_trip_stop (trip_id, order_uid, seq) values ($1, $2, $3)`, [id, uid, ++seq]);
     return { ok: true as const, id };
@@ -595,17 +607,19 @@ export async function trackingOf(orderUids: string[]): Promise<Map<string, Order
     uid: string; ostatus: string; trip_id: number | null; route: string | null; tstatus: TripStatus | null; vehicle: string | null; name: string | null; phone: string | null;
     lat: number | null; lng: number | null; loc_at: Date | null; started_at: Date | null; status: StopStatus | null; delivered_at: Date | null;
     received_by: string | null; note: string | null; before: number | null; prev_done: Date | null; flat: number | null; flng: number | null;
+    sname: string | null; slat: number | null; slng: number | null;
   }>(
     `select b.uid, b.status as ostatus, t.id as trip_id, t.route_name as route, t.status as tstatus, t.vehicle_no as vehicle, r.name, r.phone, r.lat, r.lng,
             r.location_at as loc_at, t.started_at, s.status, s.delivered_at, s.received_by, s.note,
             (select count(*)::int from dist_trip_stop x where x.trip_id = t.id and x.seq < s.seq and x.status = 'pending') as before,
             (select max(x.delivered_at) from dist_trip_stop x where x.trip_id = t.id and x.seq < s.seq) as prev_done,
-            f.latitude as flat, f.longitude as flng
+            f.latitude as flat, f.longitude as flng, ro.start_name as sname, ro.start_lat as slat, ro.start_lng as slng
        from fp_booking_order b
        left join fp_firm f on f.uid = b.from_firm_uid
        left join dist_trip_stop s on s.order_uid = b.uid
        left join dist_trip t on t.id = s.trip_id
        left join shop_rider r on r.id = t.transporter_id
+       left join route_order_route ro on ro.id = t.route_id
       where b.uid = any($1::uuid[])`,
     [orderUids],
   );
@@ -628,7 +642,7 @@ export async function trackingOf(orderUids: string[]): Promise<Map<string, Order
     out.set(s.uid, {
       stage,
       step,
-      from: plant(),
+      from: s.slat !== null && s.slng !== null ? { name: s.sname ?? "", lat: s.slat, lng: s.slng } : plant(),
       trip: s.trip_id === null ? null : {
         id: s.trip_id,
         route: s.route ?? "",
@@ -673,7 +687,7 @@ export async function truckAway(tripId: number, truck: { lat: number; lng: numbe
 
 // ------------------------------------------------------------------------------------------------ routes map
 
-export interface RouteCustomer { name: string; channel: string; lat: number | null; lng: number | null; code: string | null }
+export interface RouteCustomer { name: string; channel: string; lat: number | null; lng: number | null; code: string | null; stop: number | null }
 export interface RouteOnMap { id: number; name: string; transporter: string | null; customers: RouteCustomer[] }
 
 /**
@@ -682,49 +696,83 @@ export interface RouteOnMap { id: number; name: string; transporter: string | nu
  * whose customer is inactive, are left out - they have no pin to check.
  */
 export async function routesOnMap(): Promise<RouteOnMap[]> {
-  const rows = await query<{ route_id: number; route: string; transporter: string | null; name: string; channel: string; code: string | null; lat: number | null; lng: number | null }>(
-    `select r.id as route_id, r.name as route, tr.name as transporter, coalesce(f.name, p.name) as name, p.channel, f.firm_code as code,
+  const rows = await query<{ route_id: number; route: string; transporter: string | null; name: string; channel: string; code: string | null; lat: number | null; lng: number | null; stop: number | null; sname: string | null; slat: number | null; slng: number | null }>(
+    `select r.id as route_id, r.name as route, tr.name as transporter, coalesce(f.name, p.name) as name, p.channel, f.firm_code as code, p.stop_no as stop,
+            r.start_name as sname, r.start_lat as slat, r.start_lng as slng,
             case when f.latitude::float between 6 and 37 and f.longitude::float between 68 and 98 then f.latitude::float end as lat,
             case when f.latitude::float between 6 and 37 and f.longitude::float between 68 and 98 then f.longitude::float end as lng
        from route_order_route r
        left join transporter tr on tr.id = r.transporter_id
        -- only outlets that are an active customer in Customer Masters (the pins come from there)
        left join (route_order_party p join fp_firm f on f.uid = p.firm_uid and f.active = 1) on p.route_id = r.id and p.active
-      order by r.sort nulls last, r.id, p.name`,
+      order by r.sort nulls last, r.id, p.stop_no nulls last, p.name`,
   );
   const out = new Map<number, RouteOnMap>();
+  const starts = new Map<number, Start>();
   for (const x of rows) {
     const r = out.get(x.route_id) ?? { id: x.route_id, name: x.route, transporter: x.transporter, customers: [] };
-    if (x.name) r.customers.push({ name: x.name, channel: x.channel, code: x.code, lat: x.lat, lng: x.lng });
+    if (x.name) r.customers.push({ name: x.name, channel: x.channel, code: x.code, lat: x.lat, lng: x.lng, stop: x.stop });
+    if (x.slat !== null && x.slng !== null) starts.set(x.route_id, { name: x.sname ?? "", lat: x.slat, lng: x.slng });
     out.set(x.route_id, r);
   }
-  return [...out.values()].map((r) => ({ ...r, customers: orderFromPlant(r.customers) }));
+  // fixed stop numbers first (already in that order), then the rest in the shortest order from the route's start
+  return [...out.values()].map((r) => ({ ...r, customers: [...r.customers.filter((c) => c.stop !== null), ...orderFromPlant(r.customers.filter((c) => c.stop === null), starts.get(r.id))] }));
 }
 
 /** Valid map pins only (Customer Masters keeps a few 0,0 or swapped ones). */
 const PIN = (col: string) => `case when ${col}.latitude::float between 6 and 37 and ${col}.longitude::float between 68 and 98`;
 
-/**
- * Orders in the shortest way round from the plant by road (their customers' pins); orders whose customer has no pin go
- * last, as given. Falls back to straight-line order when Ola can't say.
- */
-async function byRoadFromPlant(uids: string[]): Promise<string[]> {
-  const pins = await query<{ uid: string; lat: number | null; lng: number | null }>(
-    `select b.uid, ${PIN("f")} then f.latitude::float end as lat, ${PIN("f")} then f.longitude::float end as lng
-       from fp_booking_order b join fp_firm f on f.uid = b.from_firm_uid where b.uid = any($1::uuid[])`,
+/** Each order's stop number on its route (Route orders → Customers), when the office has fixed one. */
+async function stopNumbers(uids: string[]): Promise<Map<string, number>> {
+  const rows = await query<{ uid: string; stop: number }>(
+    `select b.uid, x.stop_no as stop
+       from fp_booking_order b join fp_firm f on f.uid = b.from_firm_uid
+       join lateral (
+         select p.stop_no from route_order_party p
+          where p.active and (p.firm_uid = f.uid or p.name_key = ${KEY("f.name")})
+          order by (p.firm_uid is not distinct from f.uid) desc limit 1
+       ) x on true
+      where b.uid = any($1::uuid[]) and x.stop_no is not null`,
     [uids],
   );
-  const at = new Map(pins.map((p) => [p.uid, p]));
-  const pinned = uids.filter((u) => at.get(u)?.lat != null);
-  const rest = uids.filter((u) => at.get(u)?.lat == null);
-  if (pinned.length < 2) return [...pinned, ...rest];
-  const plan = await roadPlan(plant(), pinned.map((u) => ({ lat: at.get(u)!.lat!, lng: at.get(u)!.lng! })));
-  return [...plan.order.map((i) => pinned[i]), ...rest];
+  return new Map(rows.map((r) => [r.uid, r.stop]));
 }
 
 /**
- * The road a new trip would take (Plan): the orders in the shortest way round from the plant by road (those without a
- * pin last), with the road's path, length and driving time. Null when none of them has a pin.
+ * Orders in their stop order: first those whose outlet has a fixed stop number on its route, by that number; then the
+ * rest in the shortest way round from [from] (the plant, or the route's own start) by road; orders whose customer has
+ * no pin go last, as given. Falls back to straight-line order when Ola can't say.
+ */
+async function byRoadFromPlant(uids: string[], from: Start = plant()): Promise<string[]> {
+  const stops = await stopNumbers(uids);
+  const fixed = uids.filter((u) => stops.has(u)).sort((a, b) => stops.get(a)! - stops.get(b)!);
+  const free = uids.filter((u) => !stops.has(u));
+  const pins = await query<{ uid: string; lat: number | null; lng: number | null }>(
+    `select b.uid, ${PIN("f")} then f.latitude::float end as lat, ${PIN("f")} then f.longitude::float end as lng
+       from fp_booking_order b join fp_firm f on f.uid = b.from_firm_uid where b.uid = any($1::uuid[])`,
+    [free],
+  );
+  const at = new Map(pins.map((p) => [p.uid, p]));
+  const pinned = free.filter((u) => at.get(u)?.lat != null);
+  const rest = free.filter((u) => at.get(u)?.lat == null);
+  if (pinned.length < 2) return [...fixed, ...pinned, ...rest];
+  const plan = await roadPlan(from, pinned.map((u) => ({ lat: at.get(u)!.lat!, lng: at.get(u)!.lng! })));
+  return [...fixed, ...plan.order.map((i) => pinned[i]), ...rest];
+}
+
+/** The start of these orders' route, when they all share one route that has its own start; else the plant. */
+async function startOfOrders(uids: string[]): Promise<Start> {
+  const r = await query<{ id: number | null }>(
+    `select distinct rr.id from fp_booking_order b join fp_firm f on f.uid = b.from_firm_uid ${ROUTE_JOIN} where b.uid = any($1::uuid[])`,
+    [uids],
+  );
+  return r.length === 1 ? routeStart(r[0].id) : plant();
+}
+
+/**
+ * The road a new trip would take (Plan): the orders in their stop order (fixed stop numbers first, then the shortest
+ * way round by road, those without a pin last) from the route's start, with the road's path, length and driving time.
+ * Null when none of them has a pin.
  */
 export async function previewTripRoad(uids: string[]): Promise<{ order: string[]; path: LngLat[]; metres: number; seconds: number; road: boolean } | null> {
   const pins = await query<{ uid: string; lat: number | null; lng: number | null }>(
@@ -733,22 +781,27 @@ export async function previewTripRoad(uids: string[]): Promise<{ order: string[]
     [uids],
   );
   const at = new Map(pins.map((p) => [p.uid, p]));
-  const pinned = uids.filter((u) => at.get(u)?.lat != null);
-  if (!pinned.length) return null;
-  const plan = await roadPlan(plant(), pinned.map((u) => ({ lat: at.get(u)!.lat!, lng: at.get(u)!.lng! })));
-  return {
-    order: [...plan.order.map((i) => pinned[i]), ...uids.filter((u) => at.get(u)?.lat == null)],
-    path: plan.path, metres: Math.round(plan.metres), seconds: Math.round(plan.seconds), road: plan.road,
-  };
+  if (!uids.some((u) => at.get(u)?.lat != null)) return null;
+  const from = await startOfOrders(uids);
+  const order = await byRoadFromPlant(uids, from);
+  const road = await roadThrough(from, order.filter((u) => at.get(u)?.lat != null).map((u) => ({ lat: at.get(u)!.lat!, lng: at.get(u)!.lng! })));
+  return { order, path: road.path, metres: Math.round(road.metres), seconds: Math.round(road.seconds), road: road.road };
 }
 
-/** One route's outlets on the map in their road order from the plant, with the road path through them. */
+/** One route's outlets on the map in their stop order (fixed stop numbers, then the road order from its start), with the road path through them. */
 export async function routeRoadPlan(routeId: number): Promise<{ customers: RouteCustomer[]; plan: RoadPlan } | null> {
   const r = (await routesOnMap()).find((x) => x.id === routeId);
   if (!r) return null;
-  const pinned = r.customers.filter((c) => c.lat !== null && c.lng !== null);
-  const plan = await roadPlan(plant(), pinned.map((c) => ({ lat: c.lat!, lng: c.lng! })));
-  return { customers: [...plan.order.map((i) => pinned[i]), ...r.customers.filter((c) => c.lat === null)], plan };
+  const from = await routeStart(routeId);
+  const fixed = r.customers.filter((c) => c.stop !== null);
+  const pinned = r.customers.filter((c) => c.stop === null && c.lat !== null && c.lng !== null);
+  const plan = await roadPlan(from, pinned.map((c) => ({ lat: c.lat!, lng: c.lng! })));
+  const customers = [...fixed, ...plan.order.map((i) => pinned[i]), ...r.customers.filter((c) => c.stop === null && c.lat === null)];
+  const own = from.lat !== plant().lat || from.lng !== plant().lng;
+  if (!fixed.length && !own) return { customers, plan };
+  const onMap = customers.filter((c) => c.lat !== null && c.lng !== null);
+  const road = await roadThrough(from, onMap.map((c) => ({ lat: c.lat!, lng: c.lng! })));
+  return { customers, plan: { order: onMap.map((_, i) => i), path: road.path, metres: road.metres, seconds: road.seconds, road: road.road } };
 }
 
 /** A trip's road path from the plant through its stops in their order. */
@@ -794,7 +847,7 @@ export async function autoTrips(date: string, uids: string[], who: string): Prom
     );
     if (open) {
       const have = (await query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1 order by seq`, [open.id])).map((x) => x.uid);
-      const add = await byRoadFromPlant(g.uids);
+      const add = await byRoadFromPlant(g.uids, await routeStart(g.routeId));
       const r = await updateTrip(open.id, { orderUids: [...have, ...add], transporterId: g.rider, vehicleNo: open.vehicle_no, notes: open.notes }, who, { reconfirm: true });
       if (r.ok) out.trips.push({ route: g.route, tripId: open.id, stops: have.length + add.length, joined: true });
       else out.errors.push(`${g.route}: ${r.error}`);
