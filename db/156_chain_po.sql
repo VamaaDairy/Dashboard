@@ -55,7 +55,7 @@ insert into chain_po_item (ean, sku, name) values
   ('8906101510528', '1006', 'Gaia Paneer 500 g'),
   ('8906101510252', '1023', 'Gaia Lassi glass 180 ml'),
   ('8906101510443', '1024', 'Gaia Mango Lassi 180 ml'),
-  ('8906101510573', '1036', 'Gaia Shahi Rabdi 80 g'),
+  ('8906101510573', '1057', 'Gaia Shahi Rabdi 80 g (pieces)'),
   ('8906101510054', '1014', 'Gaia Dahi pouch 1 kg'),
   ('8906101510450', '1013', 'Gaia Dahi pouch 400 g'),
   ('8906101510214', '1020', 'Gaia Kadhi Dahi pouch 200 g'),
