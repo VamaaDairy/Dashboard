@@ -4,13 +4,12 @@
  * with a search box above them. A page can sit in more than one section (Labour in Plant and HR; every dashboard under
  * the page it belongs to and again in MIS); the section that opens by itself is then the one you used last.
  *
- * Orders pages that are still empty placeholders never show in a working section: they are
- * listed under "Not in use" (owner only), together with any built Orders page that no section
- * links to. Which pages are placeholders comes from src/lib/nav-unbuilt.json - after building
- * one, run `node scripts/nav-audit.mjs` and add it to the section where it belongs.
+ * Orders pages that are still empty placeholders never show in a working section. Which pages are
+ * placeholders comes from src/lib/nav-unbuilt.json - after building one, run `node scripts/nav-audit.mjs`
+ * and add it to the section where it belongs. The "Not in use" pages were removed on 10 Dec 2026.
  */
 import {
-  Archive, BadgePercent, BarChart3, Beaker, Bike, Boxes, CalendarDays, ClipboardCheck, Contact, Cylinder, Database, Droplets, Factory,
+  BadgePercent, BarChart3, Beaker, Bike, Boxes, CalendarDays, ClipboardCheck, Contact, Cylinder, Database, Droplets, Factory,
   Briefcase, FileClock, Fuel, HardHat, Home, MapPinned, MessageCircle, Network, Package, PackageCheck, PackageSearch,
   ReceiptText, Route, Scale, Settings2, ShoppingBag, Smartphone, Star, Store, Tags, Target, Truck, UserPlus, Users, Wallet, Warehouse, Waypoints, Zap,
   Bell,
@@ -45,7 +44,7 @@ const humanize = (slug: string) =>
   slug.replace(/^fp|^tc/, (m) => m.toUpperCase() + " ").replace(/[-_]/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).trim();
 const ordersLeaf = (slug: string, label?: string): NavLeaf =>
   ({ href: `/orders/${slug}`, key: `fp.${slug}`, label: label ?? ORDERS_LABEL.get(slug) ?? humanize(slug) });
-/** An Orders sub-menu; placeholder pages are dropped (they live under "Not in use"). */
+/** An Orders sub-menu; placeholder pages are dropped. */
 const orders = (label: string, icon: React.ElementType, slugs: Array<string | [string, string]>): NavItem | null => {
   const children = slugs
     .map((s) => (typeof s === "string" ? ordersLeaf(s) : ordersLeaf(s[0], s[1])))
@@ -98,7 +97,7 @@ const customerMaster: NavItem = {
 };
 const customerSetup = orders("Customer targets, types & routes", Contact, ["customerTarget", "customerTypeMaster", "customerRouteMapping"]);
 // The old staff list (employeecustomermaster), attendance and leave pages are replaced by the Employee Master and
-// the Employee app's Attendance and Leave, so they are left out (they show under "Not in use").
+// the Employee app's Attendance and Leave, so they are left out.
 // The Employee Master (/employees) is the one list of employees; the old Employee Profile screen (/orders/staffs)
 // sends people there.
 const salesTeam = orders("Sales team", Users, ["employeefaceregistration", "employeeTarget", "catalogue", "lms"]);
@@ -570,37 +569,7 @@ const WORKING: NavSection[] = [
   },
 ];
 
-/* ---------- "Not in use": placeholders and pages nothing links to ---------- */
-const linked = new Set(
-  WORKING.flatMap((s) => s.groups.flatMap((g) => g.items.flatMap((i) => [i.href, ...(i.children ?? []).map((c) => c.href)]))),
-);
-const leafGroup = (label: string, icon: React.ElementType, leaves: NavLeaf[]): NavItem | null =>
-  leaves.length ? { href: leaves[0].href, key: `unused.${label}`, label: `${label} (${leaves.length})`, icon, ownerOnly: true, children: leaves } : null;
-
-/** Placeholders that the old Orders sidebar used to show, kept under their old heading. */
-const shownBefore = new Set<string>();
-const placeholdersByOldGroup = ORDERS_GROUPS.flatMap((g) => {
-  const leaves = g.items
-    .map((i) => (i.route === "homeDashboard" ? "companyDashboard" : i.url.slice(1)))
-    .filter((slug) => STUBS.has(slug) && !shownBefore.has(slug) && (shownBefore.add(slug), true))
-    .map((slug) => ordersLeaf(slug));
-  return leafGroup(g.group === "(top)" ? "Dashboard" : g.group, Archive, leaves) ?? [];
-});
-const neverLinked = unbuilt.stubs.filter((s) => !shownBefore.has(s)).map((s) => ordersLeaf(s, humanize(s)));
-const builtNotLinked = unbuilt.all
-  .filter((s) => !STUBS.has(s) && !linked.has(`/orders/${s}`) && s !== "companyDashboard")
-  .map((s) => ordersLeaf(s));
-
-const UNUSED: NavSection = {
-  id: "unused", label: "Not in use", icon: Archive, ownerOnly: true,
-  groups: [
-    { label: "Built, but not in any section", items: items(leafGroup("Orders pages", Package, builtNotLinked)) },
-    { label: "Empty pages - were in the sidebar", items: placeholdersByOldGroup },
-    { label: "Empty pages - never linked", items: items(leafGroup("Orders pages", Archive, neverLinked)) },
-  ],
-};
-
-export const SECTIONS: NavSection[] = [...WORKING, UNUSED];
+export const SECTIONS: NavSection[] = WORKING;
 
 /**
  * The section a path belongs to, else null. A page linked from several sections stays in
