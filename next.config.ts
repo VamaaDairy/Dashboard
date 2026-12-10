@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   },
   // the home directory above this project holds an unrelated package-lock.json
   turbopack: { root: __dirname },
+  // pdf.js (DMart / Reliance PO PDFs, src/lib/chain-po) loads its own worker file at run time: keep it out of the bundle
+  serverExternalPackages: ["pdfjs-dist"],
   // dev server is opened by IP from other machines; without this /_next dev resources are blocked
   allowedDevOrigins: ["103.171.96.225"],
   // the public domain reaches the app through a proxy that forwards host as localhost:3001,

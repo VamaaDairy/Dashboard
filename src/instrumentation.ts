@@ -42,6 +42,22 @@ export async function register() {
     setTimeout(readPos, 60 * 1000);
   }
 
+  // DMart / Reliance PO mails to mfs@ -> orders (src/lib/chain-po/mail.ts): every 10 minutes, only with CHAIN_PO=on
+  const cp = globalThis as { __chainPoTimer?: NodeJS.Timeout };
+  if (process.env.CHAIN_PO === "on" && !cp.__chainPoTimer) {
+    const readChain = async () => {
+      try {
+        const { runChainPo } = await import("@/lib/chain-po/mail");
+        const r = await runChainPo();
+        if (r.error) console.error("[chain-po]", r.error);
+      } catch (e) {
+        console.error("[chain-po] run failed:", e instanceof Error ? e.message : e);
+      }
+    };
+    cp.__chainPoTimer = setInterval(readChain, 10 * 60 * 1000);
+    setTimeout(readChain, 90 * 1000);
+  }
+
   // our copy of Tally (src/lib/tally/sync.ts): every minute, copy whatever changed in Tally. TALLY_SYNC=off stops it.
   if (process.env.TALLY_SYNC === "off") return;
   const t = globalThis as { __tallyTimer?: NodeJS.Timeout };
