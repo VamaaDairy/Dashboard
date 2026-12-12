@@ -1,7 +1,7 @@
 import { pool } from "@/lib/db";
 
 /**
- * The background jobs (subscription orders, UPI Autopay), run every 10 minutes - by the server's own timer
+ * The background jobs (subscription orders, UPI Autopay, the Gaia app's daily distributor order), run every 10 minutes - by the server's own timer
  * (src/instrumentation.ts) and / or an outside scheduler calling /api/cron/jobs.
  *
  * Only one run at a time across every app process: a run holds a Postgres advisory lock, and a process that cannot
@@ -16,6 +16,7 @@ export interface JobsRun {
   skipped?: "busy";
   subscriptions?: { today: number; tomorrow: number };
   autopay?: { notified: number; debited: number; checked: number };
+  retailOrder?: { action: string; orderId?: number; note?: string };
   errors: string[];
   ms: number;
 }
@@ -46,6 +47,15 @@ export async function runJobs(): Promise<JobsRun> {
         if (out.autopay.notified || out.autopay.debited) console.log(`[jobs] autopay: ${out.autopay.notified} notice(s), ${out.autopay.debited} debit(s), ${out.autopay.checked} checked`);
       } catch (e) {
         out.errors.push(`autopay: ${e instanceof Error ? e.message : e}`);
+      }
+      // from 9:30 PM: the Gaia app's orders for tomorrow as one distributor order (src/lib/shop/retail-order.ts)
+      try {
+        const { runRetailOrder } = await import("@/lib/shop/retail-order");
+        const r = await runRetailOrder();
+        out.retailOrder = r;
+        if (["placed", "updated", "failed"].includes(r.action)) console.log(`[jobs] Gaia app order for ${r.day}: ${r.action}${r.orderId ? ` #${r.orderId}` : ""}${r.note ? ` - ${r.note}` : ""}`);
+      } catch (e) {
+        out.errors.push(`retail order: ${e instanceof Error ? e.message : e}`);
       }
     } finally {
       await client.query(`select pg_advisory_unlock($1)`, [LOCK]);
