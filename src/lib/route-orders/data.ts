@@ -367,6 +367,8 @@ export async function mastersForDay(date: string): Promise<MasterSet | null> {
 export interface PartyRow extends BillParty {
   route_id: number | null;
   route: string | null;
+  /** the stop on its route the trips keep; null: by road */
+  stop_no: number | null;
   group_name: string | null;
   firm_uid: string | null;
   firm: string | null;
@@ -377,7 +379,7 @@ export const listParties = () =>
   query<PartyRow>(
     `select pt.*, r.name as route, f.name as firm
      from route_order_party pt left join route_order_route r on r.id = pt.route_id left join fp_firm f on f.uid = pt.firm_uid
-     order by r.sort nulls last, pt.name`,
+     order by r.sort nulls last, pt.stop_no nulls last, pt.name`,
   );
 
 export interface ProductRow extends BillProduct { id: number; category: string; weight_kg: number; active: boolean }
