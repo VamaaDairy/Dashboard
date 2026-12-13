@@ -252,6 +252,7 @@ export async function createSubscription(
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
     [customerId, plan.sku, plan.qty, plan.frequency, plan.weekdays, plan.everyN, plan.startDate, plan.endDate, to.name, to.phone, to.address, to.pincode, to.lat, to.lng],
   );
+  await applyVacation(customerId, row.id);
   if (announce) await notifySubscription(customerId, "created");
   return { ok: true, id: row.id };
 }
@@ -303,6 +304,7 @@ export async function updateSubscription(
   if (patch.status !== undefined) put("status", patch.status);
   if (!sets.length) return true;
   const r = await query(`update shop_subscription set ${sets.join(", ")}, updated_at = now() where id = $1 and customer_id = $2 and status <> 'cancelled' returning id`, vals);
+  if (r.length > 0 && patch.status === "active") await applyVacation(customerId, id);
   if (r.length > 0 && patch.status) {
     // tomorrow's order may already be made (after the 9 PM cut-off): it follows the pause / resume at once
     await refreshMadeOrders(customerId);
@@ -354,7 +356,10 @@ export async function setVacation(customerId: number, from: string, to: string, 
 export async function setWholeDay(customerId: number, day: string, skip: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isDay(day)) return { ok: false, error: "That date is not valid." };
   if (!canChange(day)) return { ok: false, error: "This day can no longer be changed (changes close at 9 PM the day before)." };
-  const subs = await query<{ id: number }>(`select id from shop_subscription where customer_id = $1 and status = 'active'`, [customerId]);
+  // paused ones too, so resuming one inside a vacation keeps it skipped
+  const subs = await query<{ id: number }>(`select id from shop_subscription where customer_id = $1 and status <> 'cancelled'`, [customerId]);
+  if (skip) await query(`insert into shop_vacation_day (customer_id, day) values ($1, $2) on conflict do nothing`, [customerId, day]);
+  else await query(`delete from shop_vacation_day where customer_id = $1 and day = $2`, [customerId, day]);
   for (const s of subs) {
     if (skip)
       await query(
@@ -364,6 +369,19 @@ export async function setWholeDay(customerId: number, day: string, skip: boolean
     else await query(`delete from shop_subscription_day where subscription_id = $1 and day = $2`, [s.id, day]);
   }
   return { ok: true };
+}
+
+/**
+ * A subscription started or resumed after the customer set a vacation skips those days too (only days that can
+ * still be changed; a day the customer already set differently for this subscription is left as it is).
+ */
+export async function applyVacation(customerId: number, subscriptionId: number): Promise<void> {
+  await query(
+    `insert into shop_subscription_day (subscription_id, day, qty)
+     select $2, v.day, 0 from shop_vacation_day v where v.customer_id = $1 and v.day >= $3
+     on conflict (subscription_id, day) do nothing`,
+    [customerId, subscriptionId, firstEditableDay()],
+  );
 }
 
 // ---- turning a day into orders ----

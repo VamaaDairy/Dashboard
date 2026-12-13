@@ -333,6 +333,26 @@ async function overLimit(c: Charge): Promise<boolean> {
   return true;
 }
 
+/**
+ * The bank has the notice: the debit can run in tomorrow evening's window. The customer is told in the app too (the
+ * bank's own notice comes from their UPI app) - once per notice, by whichever of the send or the read-back gets here first.
+ */
+async function noticed(c: Charge, raw: unknown): Promise<void> {
+  const r = await query(
+    `update shop_charge set status = 'notified', notified_at = coalesce(notified_at, now()), raw = $2, updated_at = now() where id = $1 and status = 'notifying' returning id, amount::float as amount`,
+    [c.id, JSON.stringify(raw)],
+  );
+  if (!r.length) return;
+  const { amount } = r[0] as { amount: number };
+  await notify("customer", c.customer_id, {
+    title: "Subscription renews tomorrow",
+    body: c.ckind === "pack"
+      ? `${rupees(amount)} will be taken by UPI Autopay tomorrow evening for your next ${c.days ?? packs.PACK_DAYS} deliveries.`
+      : `${rupees(amount)} for order ${c.order_no} will be taken by UPI Autopay tomorrow evening.`,
+    data: { screen: "autopay" },
+  });
+}
+
 /** Sends the bank its notice for a pending charge (opens the 24-hour wait). */
 async function sendNotice(c: Charge): Promise<void> {
   if (!c.txn_id) return; // no active mandate: the charge waits until the customer sets autopay up again
@@ -343,7 +363,7 @@ async function sendNotice(c: Charge): Promise<void> {
   if (!(await claim(c.id, "pending", "notifying", `, attempts = ${attempt}, notify_no = '${notifyNo}', debit_no = null, notified_at = null`))) return;
   try {
     const r = await eb.notifyDebit(c.txn_id, notifyNo, c.amount);
-    if (r.status === "notified") await query(`update shop_charge set status = 'notified', notified_at = now(), raw = $2 where id = $1`, [c.id, JSON.stringify(r.raw)]);
+    if (r.status === "notified") await noticed(c, r.raw);
     else if (r.status === "failure") await failed({ ...c, attempts: attempt }, eb.reasonOf(r.raw));
     else await query(`update shop_charge set raw = $2 where id = $1`, [c.id, JSON.stringify(r.raw)]);
   } catch (e) {
@@ -378,7 +398,7 @@ async function poll(c: Charge): Promise<void> {
     if (c.status === "notifying" && c.notify_no) {
       const r = await eb.getNotification(c.notify_no);
       if (r.status === "notified") {
-        await query(`update shop_charge set status = 'notified', notified_at = coalesce(notified_at, now()), raw = $2 where id = $1 and status = 'notifying'`, [c.id, JSON.stringify(r.raw)]);
+        await noticed(c, r.raw);
       } else if (r.status === "failure" || r.status === "cancelled") {
         await failed(c, eb.reasonOf(r.raw));
       }
