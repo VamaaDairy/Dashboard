@@ -1,0 +1,48 @@
+# Gaia Dashboard (ERP) - production compose for the VM / CI-CD.
+#
+# Usage:
+#   1. Create a .env file next to this (NOT committed - secrets).
+#   2. docker compose up -d --build
+#
+# The `db` service below is OPTIONAL. If you already have a managed Postgres,
+# remove the `db` service + `depends_on` and just point DATABASE_URL in .env at
+# your database. If you use this `db` service, set in .env:
+#   DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gaia}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-gaia}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # bound to localhost only - not exposed to the internet
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gaia}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "3001:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
