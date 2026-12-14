@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, PackageCheck, PackageX, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { AppChannel, AppProduct } from "@/lib/products/app-products";
@@ -235,7 +235,7 @@ function ProductRow({ channel, line: l, categories, first, last, canEdit, canMov
           ) : <span className="italic text-muted-foreground">no size</span>}
         </div>
         <div className="truncate text-[11px] text-tertiary-foreground">
-          {!l.active ? <span> · switched off in the company Product Master</span> : !l.visible ? <span> · hidden in the app</span> : null}
+          {!l.active ? <span> · switched off in the company Product Master</span> : !l.visible ? <span> · hidden in the app</span> : l.outOfStock ? <span className="text-warning"> · out of stock in the app</span> : null}
         </div>
       </button>
       <select
@@ -280,6 +280,14 @@ function ProductRow({ channel, line: l, categories, first, last, canEdit, canMov
       ) : channel !== "d2c" ? <div className="w-24" /> : null}
       {canEdit ? (
         <div className="flex items-center">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={l.outOfStock ? "Out of stock - shown greyed in the app, not orderable. Click to mark in stock." : "In stock. Click to mark out of stock (shown but not orderable)."}
+            onClick={() => run(() => updateProductAction(channel, l.uid, { outOfStock: !l.outOfStock }))}
+          >
+            {l.outOfStock ? <PackageX className="text-warning" /> : <PackageCheck />}
+          </Button>
           <Button
             variant="ghost"
             size="icon-sm"

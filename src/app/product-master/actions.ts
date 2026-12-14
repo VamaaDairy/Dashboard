@@ -55,7 +55,7 @@ export async function addCategoryAction(channel: AppChannel, name: string) {
 export async function updateProductAction(
   channel: AppChannel,
   uid: string,
-  patch: { name?: string | null; size?: string | null; category?: string | null; visible?: boolean; wholePacks?: boolean },
+  patch: { name?: string | null; size?: string | null; category?: string | null; visible?: boolean; wholePacks?: boolean; outOfStock?: boolean },
 ) {
   if (!ap.isAppChannel(channel)) return BAD;
   const who = await editor(channel);
