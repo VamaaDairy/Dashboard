@@ -95,6 +95,42 @@ const customerMaster: NavItem = {
   ],
 };
 const customerSetup = orders("Customer targets, types & routes", Contact, ["customerTarget", "customerTypeMaster", "customerRouteMapping"]);
+// Distributor and Retailer are two separate sidebar sections. Each has its own customer master and app product list;
+// the consolidated Customer / Product Masters (all channels together) stay under the Masters section.
+const distributorCustomers: NavItem = {
+  href: "/customers/distributors", key: "customers", label: "Customer Master", icon: Contact,
+  children: [
+    { href: "/customers/super-stockists", key: "customers", label: "Super stockists" },
+    { href: "/customers/distributors", key: "customers", label: "Distributors (GT / ATP)" },
+    { href: "/customers/mfs", key: "customers", label: "MFS" },
+    { href: "/customers/chains", key: "customers", label: "Chains (many stores, one bill)" },
+    { href: "/customers/institutions", key: "customers", label: "Institutions" },
+    { href: "/customers/pt", key: "customers", label: "PT / Parlours" },
+    { href: "/customers/duplicates", key: "customers", label: "Same mobile twice" },
+  ],
+};
+const retailerCustomers: NavItem = {
+  href: "/customers/retailers", key: "customers", label: "Customer Master", icon: Contact,
+  children: [
+    { href: "/customers/retailers", key: "customers", label: "Retailers" },
+    { href: "/customers/duplicates", key: "customers", label: "Same mobile twice" },
+  ],
+};
+const distributorProducts: NavItem = {
+  href: "/product-master/distributor", key: "productmaster", label: "App products", icon: PackageSearch,
+  children: [{ href: "/product-master/distributor", key: "productmaster.distributor", label: "Distributor app" }],
+};
+const retailerProducts: NavItem = {
+  href: "/product-master/retail", key: "productmaster", label: "App products", icon: PackageSearch,
+  children: [{ href: "/product-master/retail", key: "productmaster.retail", label: "Retail app" }],
+};
+const distMarketing: NavItem = {
+  href: "/app-orders/marketing/offers", key: "shop", label: "Marketing", icon: BadgePercent,
+  children: [
+    { href: "/app-orders/marketing/offers", key: "shop", label: "Offers" },
+    { href: "/app-orders/marketing/banners", key: "shop", label: "Banners" },
+  ],
+};
 // The old staff list (employeecustomermaster), attendance and leave pages are replaced by the Employee Master and
 // the Employee app's Attendance and Leave, so they are left out.
 // The Employee Master (/employees) is the one list of employees; the old Employee Profile screen (/orders/staffs)
@@ -378,7 +414,7 @@ const WORKING: NavSection[] = [
     ],
   },
   {
-    id: "distributor", label: "Distributor & Retail", icon: Network,
+    id: "distributor", label: "Distributor", icon: Network,
     groups: [
       {
         label: "Orders",
@@ -387,25 +423,18 @@ const WORKING: NavSection[] = [
       },
       {
         label: "Customers & products",
-        items: items(
-          customerMaster,
-          customerSetup,
-          {
-            href: "/product-master/distributor", key: "productmaster", label: "App products", icon: PackageSearch,
-            children: [
-              { href: "/product-master/distributor", key: "productmaster.distributor", label: "Distributor app" },
-              { href: "/product-master/retail", key: "productmaster.retail", label: "Retail app" },
-            ],
-          },
-          {
-            // the Gaia Distributors app's own offers and banners (the D2C app's are under D2C > Marketing)
-            href: "/app-orders/marketing/offers", key: "shop", label: "Marketing", icon: BadgePercent,
-            children: [
-              { href: "/app-orders/marketing/offers", key: "shop", label: "Offers" },
-              { href: "/app-orders/marketing/banners", key: "shop", label: "Banners" },
-            ],
-          },
-        ),
+        items: items(distributorCustomers, customerSetup, distributorProducts, distMarketing),
+      },
+    ],
+  },
+  {
+    // Retailers as their own section. Retailer orders are not a focus yet, so this is the retailer master and the
+    // retail app catalogue only - no orders group.
+    id: "retailer", label: "Retailer", icon: Store,
+    groups: [
+      {
+        label: "Customers & products",
+        items: items(retailerCustomers, retailerProducts),
       },
     ],
   },
