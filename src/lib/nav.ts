@@ -10,7 +10,7 @@
  */
 import {
   BadgePercent, BarChart3, Beaker, Bike, Boxes, CalendarDays, ClipboardCheck, Contact, Cylinder, Database, Droplets, Factory,
-  Briefcase, FileClock, Fuel, HardHat, Home, MapPinned, MessageCircle, Network, Package, PackageCheck, PackageSearch,
+  Briefcase, FileClock, FileDown, Fuel, HardHat, Home, MapPinned, MessageCircle, Network, Package, PackageCheck, PackageSearch,
   ReceiptText, Route, Scale, Settings2, ShoppingBag, Smartphone, Star, Store, Tags, Target, Truck, UserPlus, Users, Wallet, Warehouse, Waypoints, Zap,
   Bell,
 } from "lucide-react";
@@ -113,6 +113,8 @@ const employeeMaster: NavItem = {
   ],
 };
 const salesMasters = orders("Masters", Database, ["designationMaster", "channelMaster", "categoryMaster", "taxMaster", "stateMaster", "cityMaster", "divisionMaster", ["communicationCredit", "CRM credits"]]);
+// Download reports hub (Recibo-style "Download Reports"): every master & report as a file, in one place
+const downloadReports: NavItem = { href: "/reports/downloads", key: "reports", label: "Download reports", icon: FileDown };
 // Pricing
 const priceList: NavItem = { href: "/price-list", key: "pricelist", label: "Prices", icon: Tags };
 // Accounts
@@ -382,7 +384,7 @@ const WORKING: NavSection[] = [
       {
         label: "Orders",
         // complaints from the Distributors app and sales officers, through to the credit note, sales return or rejection
-        items: items(distAppOrders, dash.distSales, { href: "/cn?source=trade", key: "cn", label: "Complaints", icon: ClipboardCheck }),
+        items: items(distAppOrders, dash.distSales, { href: "/cn?source=trade", key: "cn", label: "Complaints", icon: ClipboardCheck }, downloadReports),
       },
       {
         label: "Customers & products",
@@ -532,6 +534,7 @@ const WORKING: NavSection[] = [
   {
     id: "mis", label: "MIS", icon: BarChart3,
     groups: [
+      { label: "Downloads", items: [downloadReports] },
       { label: "Sales", items: items(dash.distSales, dash.fieldActivity, dash.kpi) },
       {
         label: "Orders",

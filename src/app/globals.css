@@ -74,10 +74,12 @@
   /* 268 is the logo's own blue (#2B3990) converted to OKLCH hue, so the
      accent color and the brand mark actually match. */
   --hue: 268;
-  --surface-hue: 34;
+  /* Gaia cream canvas: warm yellow surface hue + a touch of chroma, so the
+     background and cards read as cream while the brand stays the logo navy. */
+  --surface-hue: 90;
   --primary-hue: 268;
-  --chroma: 0;
-  --surface: 0.995;
+  --chroma: 0.016;
+  --surface: 0.975;
   --elevation-step: 0.024;
   --foreground-lightness: 0.1;
   --muted-foreground-level: 0.65;

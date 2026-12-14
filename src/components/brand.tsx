@@ -1,8 +1,8 @@
 export function GaiaLogo({ className = "" }: { className?: string }) {
   return (
     <div className={className}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/gaia-logo.jpg" alt="Gaia" className="block h-auto w-full" />
+      {/* eslint-disable-next-line @next/next/no-img-element -- transparent-bg brand mark, no white box behind it */}
+      <img src="/gaia-invoice-logo.png" alt="Gaia" className="block h-auto w-full" />
       <p className="mt-0.5 text-center text-[11px] font-medium text-[#3E9B4F] group-data-[collapsible=icon]:hidden">
         nourishment for life
       </p>
