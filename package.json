@@ -29,6 +29,7 @@
     "db:rate-list": "tsx db/import-rate-list.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@base-ui/react": "^1.9.0",
     "@stellar/stellar-sdk": "^17.4.0",
     "bcryptjs": "^3.0.3",

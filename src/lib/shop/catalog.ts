@@ -1,6 +1,7 @@
 import "server-only";
 import { query } from "@/lib/db";
 import { appCatalog, appCatalogWithUnavailable } from "@/lib/products/app-products";
+import { s3GetObject } from "@/lib/s3";
 
 export interface ShopProduct {
   sku: string;
@@ -21,9 +22,9 @@ export interface ShopProduct {
 /** Where the app reaches this server: stored photos are given to it as full links. */
 export const PUBLIC_URL = (process.env.SHOP_PUBLIC_URL ?? "https://production.vamadairy.in").replace(/\/+$/, "").replace(/'/g, "");
 
-/** A photo's link: our own copy when we hold the picture (versioned, so a new upload is not served from cache), else the imported link. */
+/** A photo's link: our own copy when we hold the picture - in S3 or as a bytea - (versioned, so a new upload is not served from cache), else the imported link. */
 export const photoUrlOf = (a: string) =>
-  `case when ${a}.data is not null then '${PUBLIC_URL}/api/shop/product-image/' || ${a}.uid || '?v=' || extract(epoch from ${a}.updated_at)::bigint else ${a}.image_url end`;
+  `case when (${a}.data is not null or ${a}.s3_key is not null) then '${PUBLIC_URL}/api/shop/product-image/' || ${a}.uid || '?v=' || extract(epoch from ${a}.updated_at)::bigint else ${a}.image_url end`;
 
 /**
  * Every visible product on a Product Master app list (D2C, Retail or Distributors), in that app's order. For
@@ -55,6 +56,16 @@ export async function pricesFor(skus: string[]): Promise<Map<string, ShopProduct
 
 export async function productImage(uid: string): Promise<{ bytes: Buffer; mime: string } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(uid)) return null;
-  const rows = await query<{ data: Buffer; mime: string | null }>(`select data, mime from fp_product_image where uid = $1 and data is not null`, [uid]);
-  return rows[0] ? { bytes: rows[0].data, mime: rows[0].mime ?? "image/jpeg" } : null;
+  const rows = await query<{ data: Buffer | null; mime: string | null; s3_key: string | null }>(
+    `select data, mime, s3_key from fp_product_image where uid = $1 and (data is not null or s3_key is not null)`,
+    [uid],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  // Prefer S3 (the current store); fall back to the bytea for rows not yet moved.
+  if (row.s3_key) {
+    const obj = await s3GetObject(row.s3_key);
+    if (obj) return { bytes: obj.bytes, mime: row.mime ?? obj.mime ?? "image/png" };
+  }
+  return row.data ? { bytes: row.data, mime: row.mime ?? "image/jpeg" } : null;
 }
