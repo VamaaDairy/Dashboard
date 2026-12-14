@@ -30,7 +30,8 @@ export default async function CustomerDuplicatesPage() {
           title="Customer Master · Same mobile twice"
           subtitle="Mobile numbers that are on more than one customer record. Within one list it is usually the same shop entered twice; across lists it is one person who is, say, a retailer and also a D2C customer."
         />
-        <CustomerTabs on="duplicates" counts={counts} duplicates={groups.length} showD2c={showD2c} />
+        {/* D2C is a separate master: no D2C tab here, though a mobile shared across trade and D2C still shows below */}
+        <CustomerTabs on="duplicates" counts={counts} duplicates={groups.length} showD2c={false} />
         <p className="text-sm text-muted-foreground">{groups.length} mobile number{groups.length === 1 ? "" : "s"} repeat · {crossList} across lists</p>
         <div className="space-y-3">
           {groups.map((g) => (

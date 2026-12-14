@@ -84,7 +84,8 @@ export default async function CustomerListPage({ params, searchParams }: { param
             </div>
           )}
         />
-        <CustomerTabs on={kind} counts={counts} showD2c={!!me && levelFor(me, "d2c.customers") !== "none"} />
+        {/* D2C customers are a separate master (D2C section); never shown alongside the trade channels */}
+        <CustomerTabs on={kind} counts={counts} showD2c={false} />
         <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-input p-0.5">
               <Link href={href({ view: null })} className={cn("inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px]", !tree ? "bg-primary text-primary-foreground" : "hover:bg-muted")}><List className="size-3.5" /> List</Link>

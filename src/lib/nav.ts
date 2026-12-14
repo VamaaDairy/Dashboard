@@ -91,7 +91,6 @@ const customerMaster: NavItem = {
     { href: "/customers/institutions", key: "customers", label: "Institutions" },
     { href: "/customers/pt", key: "customers", label: "PT / Parlours" },
     { href: "/customers/retailers", key: "customers", label: "Retailers" },
-    { href: "/d2c/customers", key: "d2c.customers", label: "D2C customers" },
     { href: "/customers/duplicates", key: "customers", label: "Same mobile twice" },
   ],
 };
