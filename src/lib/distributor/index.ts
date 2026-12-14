@@ -10,7 +10,7 @@ import { loadRecord, saveRecord } from "@/lib/masters/entity/service";
 import { MASTERS } from "@/lib/masters/schemas";
 import { issueInvoice } from "./invoice";
 import { packsFor, splitUnits, type Pack, type Units } from "./packs";
-import { wholePackSkus } from "@/lib/products/app-products";
+import { appCatalog, wholePackSkus } from "@/lib/products/app-products";
 import { markDemandsOrdered } from "./demands";
 
 export { hashPin };
@@ -199,7 +199,8 @@ export async function catalogFor(login: DistLogin, firmUid: string | undefined):
   if (!firm) return null;
   // the Product Master list for this app (Retail or Distributors), each product they have a price for
   const channel = partyChannel(login, firm);
-  const [products, prices, whole] = await Promise.all([listAllProducts(channel), dealerPrices(firm.uid), wholePackSkus(channel)]);
+  // out-of-stock products come too, marked available: false, so the app shows them with the band (orders refuse them)
+  const [products, prices, whole] = await Promise.all([appCatalog(channel, undefined, true), dealerPrices(firm.uid), wholePackSkus(channel)]);
   const packs = await packsFor(products.map((p) => p.sku));
   return products.flatMap((p) => {
     const dp = prices.get(p.sku);

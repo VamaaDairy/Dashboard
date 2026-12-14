@@ -78,6 +78,7 @@ interface Row {
   ownCategory: string | null;
   visible: boolean;
   wholePacks: boolean;
+  outOfStock: boolean;
   primaryUnit: unknown;
   secondaryUnits: unknown;
   sort: number;
@@ -109,6 +110,8 @@ export interface AppProduct {
   pack: Pack | null;
   /** This list sells it by the whole [pack] only: no loose pieces (e.g. Rabdi by the box on the Distributors list). */
   wholePacks: boolean;
+  /** Marked out of stock on this list by hand: the app shows it with the OUT OF STOCK band and takes no order for it. */
+  outOfStock: boolean;
   /** False when the product is switched off in the company Product Master (then no app shows it). */
   active: boolean;
   /** The one price: what the D2C app sells at, and the MRP every app shows. */
@@ -127,7 +130,7 @@ async function rows(channel: AppChannel, where = "true", params: unknown[] = [])
             nullif(trim(p.sku_size), '') as "masterSize",
             -- one name and size for a SKU in every app: the D2C list's (see src/lib/products/names.ts)
             nullif(trim(d.name), '') as "ownName", nullif(trim(d.size), '') as "ownSize",
-            nullif(trim(a.category), '') as "ownCategory", a.visible, a.whole_packs as "wholePacks",
+            nullif(trim(a.category), '') as "ownCategory", a.visible, a.whole_packs as "wholePacks", a.out_of_stock as "outOfStock",
             p.primary_unit as "primaryUnit", p.secondary_units as "secondaryUnits", a.sort, p.mrp::float as mrp,
             nullif(trim(p.description), '') as description, coalesce(p.active, 0) = 1 and p.mrp > 0 as active,
             (select ${photo()} from fp_product_image i where i.product_uid = p.uid and i.archived_at is null order by i.imagesno nulls last limit 1) as image,
@@ -155,6 +158,7 @@ const shape = (r: Row): AppProduct => {
     visible: r.visible,
     pack: packOf(r.primaryUnit, r.secondaryUnits),
     wholePacks: r.wholePacks,
+    outOfStock: r.outOfStock,
     active: r.active,
     mrp: Number(r.mrp),
     description: r.description,
@@ -189,12 +193,14 @@ export async function appList(channel: AppChannel): Promise<{ categories: string
 
 /**
  * What an app shows: the list's visible products that are active with an MRP, in order. `price` is the D2C
- * price, which is the MRP; the Partners app puts each customer's own price on top.
+ * price, which is the MRP; the Partners app puts each customer's own price on top. Products marked out of stock
+ * are left out (nothing can be ordered from them) unless [withOutOfStock], for display: then they come too, marked
+ * `available: false`.
  */
-export async function appCatalog(channel: AppChannel, skus?: string[]): Promise<ShopProduct[]> {
+export async function appCatalog(channel: AppChannel, skus?: string[], withOutOfStock = false): Promise<ShopProduct[]> {
   const raw = await rows(
     channel,
-    `a.visible and p.active = 1 and p.mrp > 0${skus ? " and p.sku_code = any($2)" : ""}`,
+    `a.visible and p.active = 1 and p.mrp > 0${withOutOfStock ? "" : " and not a.out_of_stock"}${skus ? " and p.sku_code = any($2)" : ""}`,
     skus ? [skus] : [],
   );
   const products = raw.map(shape);
@@ -211,6 +217,7 @@ export async function appCatalog(channel: AppChannel, skus?: string[]): Promise<
     description: p.description,
     image: p.image,
     images: p.images,
+    ...(p.outOfStock ? { available: false } : {}),
   }));
 }
 
@@ -225,7 +232,7 @@ export async function appCatalogWithUnavailable(channel: AppChannel): Promise<Sh
   const cats = await categoryOrder(channel, products.map((p) => p.category));
   const sorts = new Map(raw.map((r) => [r.uid, r.sort]));
   const ordered = inOrder(products, sorts, cats);
-  const on = (p: AppProduct) => p.visible && p.active;
+  const on = (p: AppProduct) => p.visible && p.active && !p.outOfStock;
   // within each category: the ones on sale first, out of stock after them
   const byCat = new Map<string, AppProduct[]>();
   for (const p of ordered) byCat.set(p.category, [...(byCat.get(p.category) ?? []), p]);
@@ -366,11 +373,11 @@ export async function addCategory(channel: AppChannel, name: string, who: string
 export async function updateProduct(
   channel: AppChannel,
   uid: string,
-  patch: { name?: string | null; size?: string | null; category?: string | null; visible?: boolean; wholePacks?: boolean },
+  patch: { name?: string | null; size?: string | null; category?: string | null; visible?: boolean; wholePacks?: boolean; outOfStock?: boolean },
   who: string,
 ): Promise<Result> {
-  const before = await one<{ name: string | null; size: string | null; category: string | null; visible: boolean; wholePacks: boolean }>(
-    `select name, size, category, visible, whole_packs as "wholePacks" from app_product where channel = $1 and product_uid = $2`,
+  const before = await one<{ name: string | null; size: string | null; category: string | null; visible: boolean; wholePacks: boolean; outOfStock: boolean }>(
+    `select name, size, category, visible, whole_packs as "wholePacks", out_of_stock as "outOfStock" from app_product where channel = $1 and product_uid = $2`,
     [channel, uid],
   );
   if (!before) return { ok: false, error: "That product is not on this list." };
@@ -388,10 +395,12 @@ export async function updateProduct(
     visible: patch.visible ?? before.visible,
     // the shop app sells by the piece
     wholePacks: channel === "d2c" ? false : patch.wholePacks ?? before.wholePacks,
+    outOfStock: patch.outOfStock ?? before.outOfStock,
   };
   await query(
-    `update app_product set name = $3, size = $4, category = $5, visible = $6, whole_packs = $7, updated_at = now() where channel = $1 and product_uid = $2`,
-    [channel, uid, next.name, next.size, next.category, next.visible, next.wholePacks],
+    `update app_product set name = $3, size = $4, category = $5, visible = $6, whole_packs = $7, out_of_stock = $8, updated_at = now()
+     where channel = $1 and product_uid = $2`,
+    [channel, uid, next.name, next.size, next.category, next.visible, next.wholePacks, next.outOfStock],
   );
   // a category used for the first time goes to the end of the category order
   if (next.category) {
@@ -404,6 +413,7 @@ export async function updateProduct(
   }
   const what = patch.visible !== undefined && Object.keys(patch).length === 1 ? (patch.visible ? "shown" : "hidden")
     : patch.wholePacks !== undefined && Object.keys(patch).length === 1 ? (patch.wholePacks ? "sold by the whole pack only" : "sold by the pack or the piece")
+    : patch.outOfStock !== undefined && Object.keys(patch).length === 1 ? (patch.outOfStock ? "marked out of stock" : "back in stock")
     : "edited";
   await audit(who, channel, uid, "update", `${label(channel)}: product ${what}`, before, next);
   return OK;

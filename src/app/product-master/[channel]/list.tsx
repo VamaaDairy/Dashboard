@@ -278,6 +278,17 @@ function ProductRow({ channel, line: l, categories, first, last, canEdit, canMov
           {l.wholePacks ? `${l.pack.unit} only` : `${l.pack.unit} + ${l.pack.base}`}
         </Button>
       ) : channel !== "d2c" ? <div className="w-24" /> : null}
+      {/* out of stock by hand: the app shows it with the OUT OF STOCK band and takes no order for it */}
+      <Button
+        variant="ghost"
+        size="xs"
+        disabled={!canEdit}
+        className={cn("w-24 justify-center", l.outOfStock ? "font-semibold text-destructive" : "text-muted-foreground")}
+        title={l.outOfStock ? "Out of stock in the app - click when it is back in stock" : "In stock - click to show it out of stock in the app"}
+        onClick={() => run(() => updateProductAction(channel, l.uid, { outOfStock: !l.outOfStock }))}
+      >
+        {l.outOfStock ? "Out of stock" : "In stock"}
+      </Button>
       {canEdit ? (
         <div className="flex items-center">
           <Button
