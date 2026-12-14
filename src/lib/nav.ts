@@ -70,11 +70,15 @@ const distAppOrders: NavItem = {
   href: "/app-orders/distributors", key: "apporders", label: "App orders", icon: Smartphone,
   children: [
     { href: "/app-orders/distributors", key: "apporders", label: "Distributors" },
-    { href: "/app-orders/retailers", key: "apporders", label: "Retailers" },
     { href: "/app-orders/dispatch", key: "apporders", label: "Dispatch" },
     { href: "/app-orders/new-customers", key: "apporders", label: "New customers" },
     { href: "/app-orders/notifications", key: "apporders", label: "Notifications" },
   ],
+};
+// Retailer app orders live in the Retailer section, kept separate from the Distributor flow.
+const retailerAppOrders: NavItem = {
+  href: "/app-orders/retailers", key: "apporders", label: "App orders", icon: Smartphone,
+  children: [{ href: "/app-orders/retailers", key: "apporders", label: "Retailers" }],
 };
 // The old ERP order lists and its Sales & stock pages (primary / secondary sales, stock, sales returns, collections,
 // tasks) are gone from the sidebar: nothing is entered there. App orders classifies every order.
@@ -432,6 +436,11 @@ const WORKING: NavSection[] = [
     // retail app catalogue only - no orders group.
     id: "retailer", label: "Retailer", icon: Store,
     groups: [
+      {
+        // retailer app orders, separate from the distributor flow (not the main focus yet)
+        label: "Orders",
+        items: items(retailerAppOrders),
+      },
       {
         label: "Customers & products",
         items: items(retailerCustomers, retailerProducts),
