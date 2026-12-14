@@ -3,22 +3,24 @@
 ## CI (`.github/workflows/ci.yml`)
 Runs on every push to `main` and every pull request: type check, lint (reported, not blocking yet), and a production build.
 
-## Deploying
-Production is the NSSM service `DashboardApp` (`next start -p 3001`), served at production.vamadairy.in.
+## Deploying (auto, on push to `main`)
+Production runs on the AWS Ubuntu VM as the pm2 app `dashboard` (`next start`), served at https://production.vamadairy.in.
 
-**By hand, on the server** (must be on a clean `main`):
+Deploys are automatic. A small poller on the VM — `/home/ubuntu/deploy-dashboard.sh`, run by cron every 2 minutes — watches `origin/main`. When a **new** commit's GitHub CI (`check`) has finished **green**, it:
 
-    npm run deploy
+1. `git reset --hard origin/main`
+2. `npm ci`
+3. `npm run build`
+4. `pm2 restart dashboard`
 
-**From GitHub:** Actions -> Deploy -> Run workflow. This needs a self-hosted runner on the server:
+If the build fails, the app is left on its previous build and the poller retries on the next run. The repository is public, so the poller needs no token. Activity is logged to `/home/ubuntu/deploy-dashboard.log`.
 
-1. GitHub repo -> Settings -> Actions -> Runners -> New self-hosted runner (Windows). Add the label `dashboard-prod`.
-2. Install it as a service (`config.cmd --runasservice`) under an account that can restart `DashboardApp`.
+So the whole flow is: **push to `main` → CI runs → within ~2 min of CI going green, production updates itself.** A red CI is never deployed.
 
-`scripts/deploy.ps1` pulls `main`, runs `npm ci` and `npm run build`, restarts the service, then polls `/api/health`.
-If the build or health check fails, the previous build (kept in `.next.bak`) is restored.
+**By hand, on the VM** (skips the CI gate):
+
+    ssh <vm> 'cd /home/ubuntu/apps/Dashboard && git fetch && git reset --hard origin/main && npm ci && npm run build && pm2 restart dashboard'
 
 ## Health check
 `GET /api/health` returns 200 `{"status":"ok","db":"up"}` or 503 when the database is unreachable.
 Point an uptime monitor at `https://production.vamadairy.in/api/health`.
-
