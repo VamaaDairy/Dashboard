@@ -20,16 +20,24 @@ function requireEnv(name: string): string {
 
 export class GraphError extends Error {}
 
-let cachedToken: { value: string; expiresAt: number } | null = null
+const tokenCache = new Map<string, { value: string; expiresAt: number }>()
 
-export async function getGraphToken(): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) {
-    return cachedToken.value
-  }
-
+/**
+ * A Microsoft Graph app token (client-credentials OAuth2). With no argument it
+ * uses the shared GRAPH_CLIENT_ID / GRAPH_CLIENT_SECRET (the accounts@ app).
+ * Pass `creds` to authenticate as a different registered app — the DMart /
+ * Reliance PO trigger reads mfs@, a mailbox the accounts@ app has no access to,
+ * so it uses its own app. Tokens are cached per client id.
+ */
+export async function getGraphToken(creds?: { clientId?: string; clientSecret?: string }): Promise<string> {
   const tenantId = requireEnv("GRAPH_TENANT_ID")
-  const clientId = requireEnv("GRAPH_CLIENT_ID")
-  const clientSecret = requireEnv("GRAPH_CLIENT_SECRET")
+  const clientId = creds?.clientId || requireEnv("GRAPH_CLIENT_ID")
+  const clientSecret = creds?.clientSecret || requireEnv("GRAPH_CLIENT_SECRET")
+
+  const cached = tokenCache.get(clientId)
+  if (cached && cached.expiresAt > Date.now() + 60_000) {
+    return cached.value
+  }
 
   const res = await fetch(`https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`, {
     method: "POST",
@@ -48,11 +56,12 @@ export async function getGraphToken(): Promise<string> {
     throw new GraphError(`Could not get a Microsoft Graph token: ${detail}`)
   }
 
-  cachedToken = {
+  const token = {
     value: body.access_token as string,
     expiresAt: Date.now() + (Number(body.expires_in) || 3600) * 1000,
   }
-  return cachedToken.value
+  tokenCache.set(clientId, token)
+  return token.value
 }
 
 export interface InlineImageAttachment {

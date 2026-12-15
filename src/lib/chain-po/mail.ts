@@ -21,8 +21,15 @@ const RELIANCE = "rrho.replenishment@ril.com";
 interface GraphMessage { id: string; subject: string | null; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string } } }
 interface GraphAttachment { "@odata.type": string; name: string; contentBytes?: string }
 
+/**
+ * mfs@ (the DMart / Reliance mailbox) is read by its own Azure app: the shared
+ * accounts@ app has no access to it. Set GRAPH_MFS_CLIENT_ID / GRAPH_MFS_CLIENT_SECRET
+ * to that app; if unset, this falls back to the shared GRAPH_* app.
+ */
+const mfsGraphCreds = { clientId: process.env.GRAPH_MFS_CLIENT_ID, clientSecret: process.env.GRAPH_MFS_CLIENT_SECRET };
+
 async function graph<T>(path: string): Promise<T> {
-  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, { headers: { Authorization: `Bearer ${await getGraphToken()}` } });
+  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, { headers: { Authorization: `Bearer ${await getGraphToken(mfsGraphCreds)}` } });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(`Graph ${res.status}: ${body?.error?.message ?? body?.error?.code ?? "error"}`);
   return body as T;
