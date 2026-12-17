@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gaia</title></head>
 <body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 20px;color:#111827">
 <h2>${paid ? "Payment received" : "Payment not completed"}</h2>
-<p style="color:#6b7280">${paid ? "Thank you! Your order is placed." : "No money was taken, or it will be returned."} You can go back to the Gaia app now.</p>
+<p style="color:#6b7280">${paid ? (r.ok && r.topupId ? "Thank you! The money is in your Gaia wallet." : "Thank you! Your order is placed.") : "No money was taken, or it will be returned."} You can go back to the Gaia app now.</p>
 </body></html>`;
     return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8" } });
   }

@@ -51,11 +51,13 @@ export interface Subscription {
   renew: boolean;
   /** that last paid day (the customer's delivery-day number) */
   ends_after_day: number | null;
+  /** the customer's delivery instructions */
+  notes: string | null;
 }
 
 const SUB_COLS = `id, customer_id, sku_code, qty, frequency, weekdays, every_n,
   to_char(start_date, 'YYYY-MM-DD') as start_date, to_char(end_date, 'YYYY-MM-DD') as end_date,
-  status, name, phone, address, pincode, lat, lng, renew, ends_after_day`;
+  status, name, phone, address, pincode, lat, lng, renew, ends_after_day, notes`;
 
 // ---- dates (India) ----
 
@@ -213,10 +215,18 @@ export async function customerCalendar(customerId: number, from: string, count: 
   // paying by packs: how many paid deliveries are left, until when, and whether one is on its way
   const st = await packState(customerId);
   const pack = st.paidDays > 0 || st.open || st.lastUnpaid
-    ? { daysLeft: st.daysLeft, paidTill: await paidTill(customerId, st), open: st.open ? { status: st.open.status, amount: st.open.amount, days: st.open.days } : null, unpaid: st.lastUnpaid, period: await periodOf(customerId) }
+    ? { daysLeft: st.daysLeft, paidDays: st.paidDays, usedDays: st.usedDays, balance: Math.max(0, st.balance), paidTill: await paidTill(customerId, st), open: st.open ? { status: st.open.status, amount: st.open.amount, days: st.open.days } : null, unpaid: st.lastUnpaid, period: await periodOf(customerId) }
     : null;
 
+  const away = await query<{ day: string }>(
+    `select to_char(day, 'YYYY-MM-DD') as day from shop_vacation_day where customer_id = $1 and day >= $2 order by day`, [customerId, todayIST()]);
+  const last = subs[subs.length - 1];
+
   return {
+    /** coming days the customer is away (Vacation, or a whole day skipped) */
+    vacationDays: away.map((v) => v.day),
+    /** where the subscription deliveries go, and what the rider is asked to do */
+    deliverTo: last ? { address: last.address, pincode: last.pincode, notes: subs.map((x) => x.notes).filter(Boolean).pop() ?? null } : null,
     today: todayIST(),
     firstEditableDay: firstEditableDay(),
     pack,
@@ -242,19 +252,45 @@ export async function customerCalendar(customerId: number, from: string, count: 
 export async function createSubscription(
   customerId: number,
   plan: PlanInput,
-  to: { name: string; phone: string; address: string; pincode: string | null; lat: number | null; lng: number | null },
+  to: { name: string; phone: string; address: string; pincode: string | null; lat: number | null; lng: number | null; notes?: string | null },
   /** false: its first payment is still to be made - the customer is told once it is paid, not before */
   announce = true,
 ): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   if (!(await pricesFor([plan.sku])).has(plan.sku)) return { ok: false, error: "That product is not available." };
   const [row] = await query<{ id: number }>(
-    `insert into shop_subscription (customer_id, sku_code, qty, frequency, weekdays, every_n, start_date, end_date, name, phone, address, pincode, lat, lng)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
-    [customerId, plan.sku, plan.qty, plan.frequency, plan.weekdays, plan.everyN, plan.startDate, plan.endDate, to.name, to.phone, to.address, to.pincode, to.lat, to.lng],
+    `insert into shop_subscription (customer_id, sku_code, qty, frequency, weekdays, every_n, start_date, end_date, name, phone, address, pincode, lat, lng, notes)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id`,
+    [customerId, plan.sku, plan.qty, plan.frequency, plan.weekdays, plan.everyN, plan.startDate, plan.endDate, to.name, to.phone, to.address, to.pincode, to.lat, to.lng, to.notes || null],
   );
   await applyVacation(customerId, row.id);
   if (announce) await notifySubscription(customerId, "created");
   return { ok: true, id: row.id };
+}
+
+/**
+ * All of a customer's subscriptions come in one delivery a day, so they share one address and one set of instructions:
+ * both are changed on every subscription, and on the coming days' orders that are made but not yet with a rider.
+ */
+export async function setSubscriptionDelivery(
+  customerId: number,
+  ch: { to?: { address: string; pincode: string | null; lat: number | null; lng: number | null }; notes?: string | null },
+): Promise<void> {
+  await tx(async (c) => {
+    if (ch.to) {
+      const v = [customerId, ch.to.address, ch.to.pincode, ch.to.lat, ch.to.lng];
+      await c.query(`update shop_subscription set address = $2, pincode = $3, lat = $4, lng = $5, updated_at = now() where customer_id = $1 and status <> 'cancelled'`, v);
+      await c.query(
+        `update shop_order set address = $2, pincode = $3, lat = $4, lng = $5, updated_at = now()
+          where customer_id = $1 and subscription_day is not null and rider_id is null and status in ('placed', 'confirmed')`, v);
+    }
+    if (ch.notes !== undefined) {
+      await c.query(`update shop_subscription set notes = $2, updated_at = now() where customer_id = $1 and status <> 'cancelled'`, [customerId, ch.notes || null]);
+      await c.query(
+        `update shop_order set notes = $2, updated_at = now()
+          where customer_id = $1 and subscription_day is not null and rider_id is null and status in ('placed', 'confirmed')`,
+        [customerId, ch.notes || "Subscription delivery"]);
+    }
+  });
 }
 
 export async function updateSubscription(
@@ -445,9 +481,9 @@ export async function generateOrders(day: string): Promise<{ created: number; it
     const made = await tx(async (c) => {
       const o = await c.query(
         `insert into shop_order (name, phone, address, pincode, notes, lat, lng, subtotal, delivery_fee, total, status, customer_id, subscription_day, payment_method, payment_status)
-         values ($1, $2, $3, $4, 'Subscription delivery', $5, $6, $7, $8, $9, 'confirmed', $10, $11, $12, $13)
+         values ($1, $2, $3, $4, $14, $5, $6, $7, $8, $9, 'confirmed', $10, $11, $12, $13)
          on conflict do nothing returning id`,
-        [to.name, to.phone, to.address, to.pincode, to.lat, to.lng, subtotal, fee, subtotal + fee, customerId, day, "prepaid", "paid"],
+        [to.name, to.phone, to.address, to.pincode, to.lat, to.lng, subtotal, fee, subtotal + fee, customerId, day, "prepaid", "paid", orderNote(lines.map((l) => l.sub))],
       );
       if (!o.rows.length) return 0;
       for (const r of rows) {
@@ -466,6 +502,9 @@ export async function generateOrders(day: string): Promise<{ created: number; it
   }
   return { created, items, skipped };
 }
+
+/** What the rider reads on a subscription order: the customer's delivery instructions (the newest given), if any. */
+const orderNote = (subs: Pick<Subscription, "notes">[]) => subs.map((s) => s.notes?.trim()).filter(Boolean).pop() ?? "Subscription delivery";
 
 /** Marks a subscription order that was cancelled because its subscriptions were paused (resuming brings it back). */
 const PAUSED_NOTE = "Subscription paused";
@@ -517,10 +556,10 @@ export async function refreshMadeOrders(customerId: number): Promise<void> {
     const back = await tx(async (c) => {
       const u = await c.query(
         `update shop_order set subtotal = $2, delivery_fee = $3, total = $4, updated_at = now(),
-                status = case when status = 'cancelled' then 'confirmed' else status end, notes = 'Subscription delivery'
+                status = case when status = 'cancelled' then 'confirmed' else status end, notes = $6
           where id = $1 and rider_id is null and (status in ('placed', 'confirmed') or (status = 'cancelled' and notes = $5))
           returning id`,
-        [o.id, subtotal, fee, subtotal + fee, PAUSED_NOTE],
+        [o.id, subtotal, fee, subtotal + fee, PAUSED_NOTE, orderNote(due)],
       );
       if (!u.rows.length) return null;
       await c.query(`delete from shop_order_item where order_id = $1`, [o.id]);

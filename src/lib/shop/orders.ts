@@ -1,4 +1,5 @@
 import "server-only";
+import { rewardReferral } from "./referral";
 import { WalletError, refundOrderToWallet, walletPost } from "./wallet";
 import { one, query, tx } from "@/lib/db";
 import { shop } from "@/lib/whatsapp/config";
@@ -23,6 +24,8 @@ export interface OrderInput {
   lines: Array<{ sku: string; qty: number }>;
   /** The signed-in account placing it (the app requires one). */
   customerId?: number | null;
+  /** The address chosen from their address book, when one was: their main address then stays as it is. */
+  addressId?: number | null;
   /**
    * "online": the order waits for its Easebuzz payment before it is placed; "wallet": paid at once from the customer's
    * Gaia wallet (refused when the balance is not enough); else cash on delivery.
@@ -89,7 +92,8 @@ export async function placeOrder(input: OrderInput): Promise<PlaceResult> {
       await c.query(`update shop_order set payment_status = 'paid' where id = $1`, [o.rows[0].id]);
     }
     // the account remembers where it last ordered to, so the next checkout is pre-filled
-    if (input.customerId) {
+    // (an address chosen from the book is only for this order: the main one stays as it is)
+    if (input.customerId && !input.addressId) {
       await c.query(`update shop_customer set address = $2, pincode = $3, lat = $4, lng = $5 where id = $1`, [input.customerId, input.address, input.pincode, input.lat, input.lng]);
     }
     for (const i of items) {
@@ -215,6 +219,7 @@ export async function setOrderStatus(id: number, status: string): Promise<boolea
   if (r[0]?.changed) await notifyOrderStatus(id, status);
   // the delivery session follows: marked delivered from the office (no code checked), or ended by a cancel
   if (r[0]?.changed && status === "delivered") await sessionDelivered(id, null, false);
+  if (r[0]?.changed && status === "delivered") await rewardReferral(id);
   if (r[0]?.changed && status === "cancelled") await endSession(id, "cancelled");
   // paid from the wallet: the money goes straight back (once)
   if (r[0]?.changed && status === "cancelled") await refundOrderToWallet(id, "Order cancelled");
@@ -302,6 +307,7 @@ export async function riderDeliver(riderId: number, id: number, otp: string): Pr
   );
   await sessionDelivered(id, riderId, !o.subscription);
   await notifyOrderStatus(id, "delivered");
+  await rewardReferral(id);
   return "ok";
 }
 

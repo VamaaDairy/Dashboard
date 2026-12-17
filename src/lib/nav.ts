@@ -392,6 +392,7 @@ const WORKING: NavSection[] = [
             children: [
               { href: "/shop-orders/offers", key: "shop", label: "Offers" },
               { href: "/shop-orders/banners", key: "shop", label: "Banners" },
+              { href: "/shop-orders/referrals", key: "shop", label: "Refer & Earn" },
             ],
           },
         ],

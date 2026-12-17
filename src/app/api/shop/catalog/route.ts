@@ -5,6 +5,7 @@ import { categoryIcons } from "@/lib/products/app-products";
 import { deliveryRule } from "@/lib/shop/orders";
 import { shop } from "@/lib/whatsapp/config";
 import { easebuzzReady } from "@/lib/payments/easebuzz";
+import { referralOffer } from "@/lib/shop/referral";
 import { menuCache } from "@/lib/api/hot-cache";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
 }
 
 async function buildMenu(all: boolean) {
-  const [products, icons] = await Promise.all([all ? listProductsForDisplay() : listProducts(), categoryIcons("d2c")]);
+  const [products, icons, referral] = await Promise.all([all ? listProductsForDisplay() : listProducts(), categoryIcons("d2c"), referralOffer()]);
 
   // a category's icon from Product Master, else its first product's photo
   const cats = new Map<string, { name: string; image: string | null; count: number }>();
@@ -33,7 +34,7 @@ async function buildMenu(all: boolean) {
   }
 
   return {
-    shop: { name: shop.name || "Gaia", deliveryFee: deliveryRule.fee, freeDeliveryAbove: deliveryRule.freeAbove, currency: "INR", paymentMethods: easebuzzReady() ? ["cod", "online"] : ["cod"] },
+    shop: { name: shop.name || "Gaia", deliveryFee: deliveryRule.fee, freeDeliveryAbove: deliveryRule.freeAbove, currency: "INR", paymentMethods: easebuzzReady() ? ["cod", "online"] : ["cod"], referral },
     categories: [...cats.values()],
     products,
   };

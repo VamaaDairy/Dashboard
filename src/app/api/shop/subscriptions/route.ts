@@ -6,7 +6,8 @@ import { nextPack, packState, parsePeriod, periodLabel, periodOf, raisePack, ref
 import { query } from "@/lib/db";
 import { deliveryArea } from "@/lib/shop/area";
 import { rupees } from "@/lib/shop/pricing";
-import { createSubscription, customerCalendar, parsePlan, setDay, todayIST, type PlanInput } from "@/lib/shop/subscriptions";
+import { addressOf } from "@/lib/shop/addresses";
+import { createSubscription, customerCalendar, parsePlan, setDay, setSubscriptionDelivery, todayIST, type PlanInput } from "@/lib/shop/subscriptions";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
 
 /**
  * Start a subscription. Body: { sku, qty, frequency, weekdays?, everyN?, startDate, endDate?,
- * name, phone, address, pincode?, lat?, lng?, skipDays?: [YYYY-MM-DD] }
+ * name, phone, address, pincode?, lat?, lng? - or addressId, one of the customer's saved addresses -, notes?, skipDays?: [YYYY-MM-DD] }
  */
 export async function POST(req: NextRequest) {
   if (tooMany(req, "subscription", 20)) return fail(429, "Too many requests. Please wait a minute.");
@@ -47,13 +48,17 @@ export async function POST(req: NextRequest) {
 
   const name = String(b.name ?? c.name ?? "").trim();
   const phone = String(b.phone ?? c.phone ?? "").replace(/\D/g, "").slice(-10);
-  const address = String(b.address ?? c.address ?? "").trim();
+  // one of the saved addresses: every subscription of this customer is delivered there from now on (one delivery a day)
+  const saved = b.addressId ? await addressOf(c.id, Number(b.addressId) || 0) : null;
+  if (b.addressId && !saved) return fail(409, "That address no longer exists. Please choose another.");
+  const notes = typeof b.notes === "string" ? b.notes.trim().slice(0, 200) : undefined;
+  const address = saved?.address ?? String(b.address ?? c.address ?? "").trim();
   if (name.length < 2) return fail(400, "Enter your name.");
   if (!/^[6-9]\d{9}$/.test(phone)) return fail(400, "Enter a valid 10-digit mobile number.");
   if (address.length < 5) return fail(400, "Add the delivery address for your subscription.");
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-  const where = {
+  const where = saved ? { pincode: saved.pincode, lat: saved.lat, lng: saved.lng } : {
     pincode: typeof b.pincode === "string" && b.pincode.trim() ? b.pincode.trim() : c.pincode,
     lat: num(b.lat) ?? c.lat, lng: num(b.lng) ?? c.lng,
   };
@@ -64,8 +69,10 @@ export async function POST(req: NextRequest) {
   if (period) await setPeriod(c.id, period);
   // without autopay yet it starts only once its first payment is made: no "started" message before that
   const autopayOn = !!(await activeMandate(c.id));
-  const r = await createSubscription(c.id, plan, { name, phone, address, ...where }, autopayOn);
+  const r = await createSubscription(c.id, plan, { name, phone, address, ...where, notes }, autopayOn);
   if (!r.ok) return fail(400, r.error);
+  // only once it is really saved: the customer's other subscriptions follow to the same address and instructions
+  const settle = () => setSubscriptionDelivery(c.id, { ...(saved ? { to: { address, ...where } } : {}), ...(notes ? { notes } : {}) });
   // days the customer took out while choosing
   if (Array.isArray(b.skipDays)) for (const d of b.skipDays.slice(0, 120)) if (typeof d === "string") await setDay(c.id, r.id, d, 0);
   if (!autopayOn) {
@@ -78,8 +85,10 @@ export async function POST(req: NextRequest) {
       if (open?.status === "pending") await refreshPack(open.id, c.id);
       return fail(m.status, m.error);
     }
+    await settle();
     return NextResponse.json({ id: r.id, url: m.url, pack: { status: "pending", amount: m.amount, days: m.days } }, { status: 201 });
   }
+  await settle();
   // autopay already on: the next pack (or, with one still waiting to go to the bank, that one priced again)
   const st = await packState(c.id);
   if (st.open?.status === "pending") await refreshPack(st.open.id, c.id);

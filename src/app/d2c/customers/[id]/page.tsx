@@ -13,6 +13,7 @@ import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
 import { one } from "@/lib/db";
 import { WALLET_LABEL, walletOf } from "@/lib/shop/wallet";
+import { listAddresses } from "@/lib/shop/addresses";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +31,19 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
   const { customer: c, orders, subs, products } = d;
   const me = await userFromToken((await cookies()).get("session")?.value);
   const canEdit = !!me && atLeast(levelFor(me, "d2c.customers"), "edit");
-  const [labels, wallet, extra] = await Promise.all([
+  const [labels, wallet, extra, addresses] = await Promise.all([
     productLabels(),
     walletOf(id, 50),
     one<{ email: string | null; area: string | null; society: string | null; city: string | null; alt_phone: string | null; legacy_id: string | null;
-          imported_at: Date | null; claimed: boolean; blocked: boolean; legacy: Record<string, string> | null }>(
-      `select email, area, society, city, alt_phone, legacy_id, imported_at, pin_hash is not null as claimed, blocked, legacy from shop_customer where id = $1`, [id],
+          imported_at: Date | null; claimed: boolean; blocked: boolean; legacy: Record<string, string> | null;
+          dob: string | null; anniversary: string | null; referral_code: string | null; referred_by: string | null; referred: number }>(
+      `select email, area, society, city, alt_phone, legacy_id, imported_at, pin_hash is not null as claimed, blocked, legacy,
+              dob::text as dob, anniversary::text as anniversary, referral_code,
+              (select a.name || ' · ' || a.phone from shop_referral r join shop_customer a on a.id = r.referrer_id where r.friend_id = shop_customer.id) as referred_by,
+              (select count(*)::int from shop_referral r where r.referrer_id = shop_customer.id) as referred
+         from shop_customer where id = $1`, [id],
     ),
+    listAddresses(id),
   ]);
   const cancelled = orders.filter((o) => o.status === "cancelled").length;
 
@@ -58,7 +65,16 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
         />
         <div className="grid gap-4 lg:grid-cols-3">
           <Panel title="Address">
-            <p className="text-sm">{c.address ?? "No address saved"}{c.pincode ? ` - ${c.pincode}` : ""}</p>
+            {addresses.length === 0 ? <p className="text-sm text-muted-foreground">No address saved.</p> : (
+              <ul className="space-y-2 text-sm">
+                {addresses.map((a) => (
+                  <li key={a.id}>
+                    <span className="block text-xs text-muted-foreground">{a.label}{a.isDefault ? " · main address" : ""}</span>
+                    {a.address}{a.pincode ? ` - ${a.pincode}` : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
           <Panel title="Buys most" description="By what they have spent on it.">
             {products.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
@@ -107,6 +123,8 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
             <dl className="space-y-1.5 text-sm">
               {([
                 ["Email", extra?.email], ["Society", extra?.society], ["Area", extra?.area], ["City", extra?.city], ["Other number", extra?.alt_phone],
+                ["Date of birth", extra?.dob ? date(extra.dob) : null], ["Anniversary", extra?.anniversary ? date(extra.anniversary) : null],
+                ["Referral code", extra?.referral_code], ["Friends brought", extra?.referred ? String(extra.referred) : null], ["Joined through", extra?.referred_by],
               ] as const).filter(([, v]) => v).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{k}</dt><dd className="text-right">{v}</dd></div>
               ))}

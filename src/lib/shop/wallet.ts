@@ -8,7 +8,7 @@ import { one, query, tx } from "@/lib/db";
  * never takes the balance below zero; an opening balance carried over from the old system may be negative (owed).
  */
 
-export type WalletKind = "opening" | "order" | "order_refund" | "complaint_refund" | "adjust";
+export type WalletKind = "opening" | "order" | "order_refund" | "complaint_refund" | "adjust" | "topup" | "referral";
 
 export interface WalletTxn {
   id: number; amount: number; balanceAfter: number; kind: WalletKind; orderId: number | null; orderNo: string | null;
@@ -18,6 +18,7 @@ export interface WalletTxn {
 export const WALLET_LABEL: Record<WalletKind, string> = {
   opening: "Opening balance", order: "Paid for an order", order_refund: "Order cancelled - money back",
   complaint_refund: "Complaint refund", adjust: "Adjusted by Gaia",
+  topup: "Money added", referral: "Refer & Earn",
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -30,7 +31,7 @@ export class WalletError extends Error {}
  */
 export async function walletPost(
   c: PoolClient, customerId: number, amount: number, kind: WalletKind,
-  o: { orderId?: number | null; complaintId?: string | null; note?: string | null; by?: string | null } = {},
+  o: { orderId?: number | null; complaintId?: string | null; topupId?: number | null; referralId?: number | null; note?: string | null; by?: string | null } = {},
 ): Promise<number> {
   const amt = r2(amount);
   if (!Number.isFinite(amt) || amt === 0) throw new WalletError("The amount must not be zero.");
@@ -42,8 +43,8 @@ export async function walletPost(
     throw new WalletError(`Not enough in your Gaia wallet. You have ₹${before.toLocaleString("en-IN")} and this order is ₹${(-amt).toLocaleString("en-IN")}.`);
   }
   await c.query(
-    `insert into shop_wallet_txn (customer_id, amount, balance_after, kind, order_id, complaint_id, note, by_name) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [customerId, amt, after, kind, o.orderId ?? null, o.complaintId ?? null, o.note ?? null, o.by ?? null],
+    `insert into shop_wallet_txn (customer_id, amount, balance_after, kind, order_id, complaint_id, note, by_name, topup_id, referral_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [customerId, amt, after, kind, o.orderId ?? null, o.complaintId ?? null, o.note ?? null, o.by ?? null, o.topupId ?? null, o.referralId ?? null],
   );
   await c.query(`update shop_customer set wallet_balance = $2 where id = $1`, [customerId, after]);
   return after;
@@ -70,7 +71,7 @@ export async function walletJson(customerId: number) {
     balance: w.balance,
     entries: w.txns.map((t) => ({
       id: t.id, amount: t.amount, balanceAfter: t.balanceAfter, kind: t.kind, label: WALLET_LABEL[t.kind],
-      orderNo: t.orderNo, complaintNo: t.complaintNo, note: t.kind === "adjust" || t.kind === "opening" ? t.note : null,
+      orderNo: t.orderNo, complaintNo: t.complaintNo, note: t.kind === "adjust" || t.kind === "opening" || t.kind === "referral" ? t.note : null,
       at: new Date(t.at).toISOString(),
     })),
   };

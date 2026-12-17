@@ -1,7 +1,8 @@
 import "server-only";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { one, query, tx } from "@/lib/db";
 import { notifyOrderStatus } from "@/lib/push";
+import { walletPost } from "@/lib/shop/wallet";
 
 /**
  * Easebuzz payment gateway, for Gaia app orders paid online (migration 069).
@@ -133,7 +134,7 @@ export async function startPayment(orderKey: string, customerId: number): Promis
   return { ok: true, accessKey: reply.data, mode: payMode(), txnid };
 }
 
-export type ApplyResult = { ok: true; status: string; orderId: number } | { ok: false; error: string };
+export type ApplyResult = { ok: true; status: string; orderId: number | null; topupId?: number } | { ok: false; error: string };
 
 /**
  * The way a reply reached us: Easebuzz's webhook (its server), the payment page coming back (the customer's phone
@@ -153,6 +154,7 @@ export async function applyReply(r: Record<string, unknown>, source: PaySource):
   }
   const txnid = field(r, "txnid");
   const status = field(r, "status").toLowerCase() || "unknown";
+  if (txnid.startsWith(TOPUP)) return applyTopup(r, txnid, status, source);
   const placed = await tx(async (c) => {
     const pay = (await c.query<{ id: number; order_id: number; amount: number; status: string }>(
       `select id, order_id, amount::float as amount, status from shop_payment where txnid = $1 for update`,
@@ -264,3 +266,89 @@ export const paymentsOf = (orderId: number) =>
     `select txnid, amount::float as amount, status, easepayid, mode, created_at, updated_at, heard, confirmed_by from shop_payment where order_id = $1 order by created_at desc`,
     [orderId],
   );
+
+// ---------------------------------------------------------------- adding money to the Gaia wallet (db/161)
+
+/** Wallet payments have their own transaction ids, so a reply says by itself whether it is for an order or the wallet. */
+const TOPUP = "GWT";
+export const TOPUP_MIN = 10;
+export const TOPUP_MAX = 10_000;
+
+/** A payment that adds [amount] to the customer's wallet; returns the key the app opens Easebuzz with. */
+export async function startTopup(c: { id: number; name: string; phone: string }, amount: number): Promise<StartResult> {
+  if (!easebuzzReady()) return { ok: false, status: 503, error: "Adding money is not available right now. Please try again later." };
+  if (!Number.isInteger(amount) || amount < TOPUP_MIN || amount > TOPUP_MAX) {
+    return { ok: false, status: 400, error: `Enter a whole amount from ₹${TOPUP_MIN} to ₹${TOPUP_MAX.toLocaleString("en-IN")}.` };
+  }
+  const tries = (await one<{ n: number }>(`select count(*)::int as n from shop_wallet_topup where customer_id = $1 and created_at > now() - interval '1 hour'`, [c.id]))?.n ?? 0;
+  if (tries >= 15) return { ok: false, status: 429, error: "Too many attempts. Please try again in an hour." };
+
+  const txnid = `${TOPUP}${c.id}-${randomBytes(6).toString("hex")}`;
+  const params: Record<string, string> = {
+    key: KEY, txnid, amount: money(amount), productinfo: "Gaia wallet", firstname: cleanName(c.name), email: EMAIL, phone: c.phone,
+    surl: RETURN_URL, furl: RETURN_URL, udf1: "wallet",
+  };
+  params.hash = requestHash(params);
+  await query(`insert into shop_wallet_topup (customer_id, txnid, amount) values ($1, $2, $3)`, [c.id, txnid, amount]);
+  const failed = (raw: string | null) => query(`update shop_wallet_topup set status = 'error', raw = $2, updated_at = now() where txnid = $1`, [txnid, raw]);
+  let reply: Record<string, unknown>;
+  try {
+    reply = await post(`${PAY_URL}payment/initiateLink`, params);
+  } catch (e) {
+    console.error("[easebuzz] wallet initiate failed:", e);
+    await failed(null);
+    return { ok: false, status: 502, error: "Could not reach the payment gateway. Please try again." };
+  }
+  if (Number(reply.status) !== 1 || typeof reply.data !== "string" || !reply.data) {
+    console.error("[easebuzz] wallet initiate refused:", JSON.stringify(reply).slice(0, 500));
+    await failed(JSON.stringify(reply));
+    return { ok: false, status: 502, error: "The payment could not be started. Please try again." };
+  }
+  await query(`update shop_wallet_topup set access_key = $2, updated_at = now() where txnid = $1`, [txnid, reply.data]);
+  return { ok: true, accessKey: reply.data, mode: payMode(), txnid };
+}
+
+/** A signed reply about a wallet payment: a success for exactly the amount asked is credited, once. */
+async function applyTopup(r: Record<string, unknown>, txnid: string, status: string, source: PaySource): Promise<ApplyResult> {
+  return tx(async (c) => {
+    const t = (await c.query<{ id: number; customer_id: number; amount: number; status: string }>(
+      `select id, customer_id, amount::float8 as amount, status from shop_wallet_topup where txnid = $1 for update`, [txnid])).rows[0];
+    if (!t) return { ok: false as const, error: "Unknown txnid" };
+    await c.query(`update shop_wallet_topup set heard = heard || jsonb_build_object($2::text, now()) where id = $1 and not (heard ? $2)`, [t.id, source]);
+    if (t.status === "success") return { ok: true as const, status: "success", orderId: null, topupId: t.id };
+    const right = Math.abs(Number(field(r, "amount")) - t.amount) <= 0.009;
+    if (status === "success" && !right) console.error(`[easebuzz] ${source}: wallet ${txnid} paid ${field(r, "amount")} but ${t.amount} was asked`);
+    const now = status === "success" && !right ? "amount_mismatch" : status;
+    await c.query(
+      `update shop_wallet_topup set status = $2, easepayid = coalesce($3, easepayid), mode = coalesce($4, mode), raw = $5,
+              confirmed_by = case when $2 = 'success' then $6 else confirmed_by end, updated_at = now() where id = $1`,
+      [t.id, now, field(r, "easepayid") || null, field(r, "mode") || null, JSON.stringify(r), source],
+    );
+    if (now === "amount_mismatch") return { ok: false as const, error: "Amount mismatch" };
+    if (now === "success") await walletPost(c, t.customer_id, t.amount, "topup", { topupId: t.id, note: field(r, "easepayid") || null });
+    return { ok: true as const, status: now, orderId: null, topupId: t.id };
+  });
+}
+
+/** Asks Easebuzz about one wallet payment, or (no [txnid]) the customer's unsettled ones of the last 2 days; returns the last known status. */
+export async function checkTopup(c: { id: number; phone: string }, txnid?: string): Promise<{ status: string; amount: number } | null> {
+  const rows = await query<{ txnid: string; amount: number; status: string }>(
+    `select txnid, amount::float8 as amount, status from shop_wallet_topup
+      where customer_id = $1 and access_key is not null and ($2::text is null and status <> 'success' and created_at > now() - interval '2 days' or txnid = $2)
+      order by created_at desc limit 3`,
+    [c.id, txnid ?? null],
+  );
+  for (const t of rows) {
+    if (t.status === "success" || !easebuzzReady()) continue;
+    const params: Record<string, string> = { key: KEY, txnid: t.txnid, amount: txnAmount(t.amount), email: EMAIL, phone: c.phone };
+    params.hash = sha512([params.key, params.txnid, params.amount, params.email, params.phone, SALT].join("|"));
+    try {
+      const reply = await post(`${DASH_URL}transaction/v1/retrieve`, params);
+      // not known yet (the customer never reached the payment): nothing to record
+      if (reply.status === true && reply.msg && typeof reply.msg === "object") await applyReply(reply.msg as Record<string, unknown>, "app check");
+    } catch (e) {
+      console.error(`[easebuzz] wallet check for ${t.txnid} failed:`, e);
+    }
+  }
+  return txnid ? one(`select status, amount::float8 as amount from shop_wallet_topup where txnid = $1 and customer_id = $2`, [txnid, c.id]) : null;
+}
