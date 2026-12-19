@@ -450,6 +450,7 @@ export async function runAutopay(now = new Date()): Promise<{ notified: number; 
   const payers = await query<{ customer_id: number }>(
     `select distinct s.customer_id from shop_subscription s
       where s.status = 'active'
+        and (select sub_pay from shop_customer where id = s.customer_id) = 'autopay' -- the others pay from the wallet
         and (exists (select 1 from shop_charge c where c.customer_id = s.customer_id and c.kind = 'pack')
              or exists (select 1 from shop_mandate m where m.customer_id = s.customer_id and m.status = '${ACTIVE}' and m.end_date >= current_date))`,
   );
