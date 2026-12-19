@@ -123,6 +123,7 @@ export default async function MastersPage({ searchParams }: { searchParams: Prom
                       {routes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                     </select>
                   </label>
+                  <Text label="Stop no. on the route (empty: by road)" name="stop_no" type="number" value={editing?.stop_no} />
                   <label className="text-xs font-medium">Channel
                     <select name="channel" defaultValue={editing?.channel ?? "GT"} className={inputCls}>{CHANNELS.map((c) => <option key={c}>{c}</option>)}</select>
                   </label>
@@ -164,7 +165,7 @@ export default async function MastersPage({ searchParams }: { searchParams: Prom
                   {shownParties.map((p) => (
                     <tr key={p.id} className="border-t border-border hover:bg-muted/40">
                       <td className="min-w-56 px-3 py-2 font-medium">{p.name}{!p.active ? <Pill className="ml-2">Inactive</Pill> : null}{p.consolidated ? <Pill dot={false} className="ml-2">Stockist</Pill> : null}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{p.route ?? "-"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{p.route ?? "-"}{p.route && p.stop_no ? ` · stop ${p.stop_no}` : ""}</td>
                       <td className="px-3 py-2 text-muted-foreground">{p.channel}</td>
                       <td className="min-w-48 px-3 py-2">{p.tally_ledger ?? <span className="text-destructive">Missing</span>}</td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{p.buyer_gstin ?? "-"}</td>

@@ -65,20 +65,22 @@ export async function saveParty(form: FormData) {
     name, Number(text(form, "route_id")) || null, channel, text(form, "group_name"), text(form, "tally_ledger"), text(form, "state"),
     text(form, "consignee_name"), text(form, "consignee_address"), text(form, "consignee_state"), text(form, "consignee_pincode"), text(form, "consignee_gstin"),
     text(form, "buyer_address"), text(form, "buyer_gstin"), text(form, "buyer_pincode"), form.get("consolidated") === "on", form.get("active") === "on", text(form, "review_note"),
+    // the stop on its route the trips keep (empty: by road)
+    Number.isInteger(Number(text(form, "stop_no"))) && Number(text(form, "stop_no")) > 0 ? Number(text(form, "stop_no")) : null,
   ];
   try {
     if (id) {
       await query(
         `update route_order_party set name=$1, route_id=$2, channel=$3, group_name=$4, tally_ledger=$5, state=$6, consignee_name=$7, consignee_address=$8, consignee_state=$9,
-           consignee_pincode=$10, consignee_gstin=$11, buyer_address=$12, buyer_gstin=$13, buyer_pincode=$14, consolidated=$15, active=$16, review_note=$17, updated_at=now() where id=$18`,
+           consignee_pincode=$10, consignee_gstin=$11, buyer_address=$12, buyer_gstin=$13, buyer_pincode=$14, consolidated=$15, active=$16, review_note=$17, stop_no=$18, updated_at=now() where id=$19`,
         [...values, id],
       );
       // the Customer Master keeps the same Tally name
       await query(`update fp_firm f set tally_name = rp.tally_ledger from route_order_party rp where rp.id = $1 and rp.firm_uid = f.uid`, [id]);
     } else {
       await query(
-        `insert into route_order_party (name, route_id, channel, group_name, tally_ledger, state, consignee_name, consignee_address, consignee_state, consignee_pincode, consignee_gstin, buyer_address, buyer_gstin, buyer_pincode, consolidated, active, review_note)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        `insert into route_order_party (name, route_id, channel, group_name, tally_ledger, state, consignee_name, consignee_address, consignee_state, consignee_pincode, consignee_gstin, buyer_address, buyer_gstin, buyer_pincode, consolidated, active, review_note, stop_no)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         values,
       );
     }
