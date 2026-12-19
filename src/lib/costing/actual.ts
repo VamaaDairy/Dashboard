@@ -132,10 +132,14 @@ export async function getCosting(from: string, to: string): Promise<Costing> {
             per_pc: number | null; bulk_product_id: string | null; bulk_unit: string | null;
             case_unit: string; pcs_per_case: number; cases: number; loose_pcs: number }>(
       `select to_char(d.day, 'YYYY-MM-DD') as day, s.id as sku_id, s.code, coalesce(s.master_sku_no::text, s.code) as label_code, s.name, s.category,
-              d.cases * s.pcs_per_case + d.loose_pcs as pcs, s.bulk_qty_per_pc as per_pc, s.bulk_product_id, p.unit as bulk_unit,
-              s.case_unit, s.pcs_per_case, d.cases, d.loose_pcs
-         from sku_pack_day d join sku s on s.id = d.sku_id left join bulk_product p on p.id = s.bulk_product_id
+              sum((d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces) as pcs, s.bulk_qty_per_pc as per_pc, s.bulk_product_id, p.unit as bulk_unit,
+              f.case_unit, f.per_case as pcs_per_case, sum(case when t.id = f.id then d.cases else 0 end) as cases,
+              sum(case when t.id = f.id then d.loose_pcs * t.pieces else (d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces end) as loose_pcs
+         from sku_pack_day d join sku_pack_type t on t.id = d.pack_type_id join sku s on s.id = d.sku_id left join bulk_product p on p.id = s.bulk_product_id
+         -- a SKU's cases are counted in its first pack-type's case; what was packed another way (box of 6) comes as loose pieces
+         join lateral (select t1.id, t1.case_unit, t1.pcs_per_case * t1.pieces as per_case from sku_pack_type t1 where t1.sku_id = s.id order by t1.sort_order, t1.created_at limit 1) f on true
         where d.scenario_id = $1 and d.day between $2 and $3
+        group by d.day, s.id, p.unit, f.id, f.case_unit, f.per_case
         order by d.day, s.sort_order`, [scenario, from, to]),
     query<{ day: string; sku_id: string; name: string; amount: number }>(
       `select to_char(day, 'YYYY-MM-DD') as day, sku_id, name, sum(qty * price) as amount from sku_pack_material

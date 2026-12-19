@@ -40,16 +40,18 @@ export interface PackCost {
   missingRate: boolean;
 }
 
-/** Packaging cost per piece for every plant SKU, by SKU number (digits of the code, as the product names match). */
+/** Packaging cost per piece for every way a plant SKU is packed, by the product number it is sold under (db/110, db/162). */
 export async function packCosts(): Promise<Map<number, PackCost>> {
   const scenario = await activeScenarioId();
   const [skus, lines] = await Promise.all([
     query<{ id: string; code: string; name: string; pcs_per_case: number; pack_rate_per_pc: number | null }>(
-      `select id, code, name, pcs_per_case, pack_rate_per_pc::float8 as pack_rate_per_pc from sku where scenario_id = $1 order by is_active desc, sort_order`,
+      `select t.id, coalesce(t.master_sku_no::text, s.master_sku_no::text, s.code) as code, s.name || case when t.sort_order > 0 then ' (' || t.name || ')' else '' end as name,
+              t.pcs_per_case, t.pack_rate_per_pc::float8 as pack_rate_per_pc
+         from sku_pack_type t join sku s on s.id = t.sku_id where s.scenario_id = $1 order by (s.is_active and t.is_active) desc, s.sort_order, t.sort_order`,
       [scenario],
     ),
     query<{ sku_id: string; name: string; unit: "kg" | "pcs"; qty: number; per: "pc" | "case"; rate: number | null }>(
-      `select i.sku_id, o.name,
+      `select i.pack_type_id as sku_id, o.name,
               case when coalesce(u.value_text, u.computed_text) = 'kg' then 'kg' else 'pcs' end as unit,
               i.qty::float8 as qty, i.per, r.value_num::float8 as rate
          from sku_packing_item i
@@ -59,7 +61,7 @@ export async function packCosts(): Promise<Map<number, PackCost>> {
          left join field_value u on u.object_id = o.id and u.field_def_id = fu.id
          left join field_def fr on fr.class_id = o.class_id and fr.key = 'rate'
          left join field_value r on r.object_id = o.id and r.field_def_id = fr.id
-        order by i.sku_id, i.sort_order`,
+        order by i.pack_type_id, i.sort_order`,
       [scenario],
     ),
   ]);

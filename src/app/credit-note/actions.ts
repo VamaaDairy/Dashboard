@@ -8,7 +8,7 @@ import { levelFor, atLeast } from "@/lib/access";
 import { today } from "@/lib/dates";
 import { activeScenarioId } from "@/lib/model/load";
 import { joinQty } from "@/lib/creditnote/qty";
-import { withLabels } from "@/lib/creditnote/data";
+import { PACK_OPTIONS_SQL, withLabels } from "@/lib/creditnote/data";
 
 export type CreditResult = { ok: true; id: string } | { ok: false; error: string };
 const fail = (error: string): CreditResult => ({ ok: false, error });
@@ -53,7 +53,7 @@ async function parseItems(f: FormData) {
   try { raw = JSON.parse(text(f, "items")); } catch { throw new Error("Items could not be read"); }
   if (!Array.isArray(raw) || raw.length === 0) throw new Error("Add at least one item");
   const skus = await withLabels(await query<{ code: string; label_code: string | null; name: string; case_unit: string; pcs_per_case: number }>(
-    `select code, coalesce(master_sku_no::text, code) as label_code, name, case_unit, pcs_per_case from sku where scenario_id = $1`, [await activeScenarioId()],
+    `select code, label_code, name, case_unit, pcs_per_case from (${PACK_OPTIONS_SQL}) x order by active desc`, [await activeScenarioId()],
   ));
   return raw.map((it, n) => {
     const label = `Item ${n + 1}`;

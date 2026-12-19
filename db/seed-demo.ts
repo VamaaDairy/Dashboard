@@ -327,7 +327,7 @@ async function seed() {
     `select id, name, section from transporter where scenario_id = $1 and is_active`, [scenario]);
   const coal = (await one<{ id: string }>(`select id from plant_fuel where scenario_id = $1 and code = 'coal'`, [scenario]))!;
   const centreList = await centers();
-  const lists = await getSkuPackingLists();
+  const lists = await listsBySku();
 
   for (const [di, date] of DATES.entries()) {
     const r = rng(`demo:${date}`);
@@ -587,10 +587,17 @@ async function undo() {
   console.log(`Took out ${rows.length} demo rows and restored the old values.`);
 }
 
+/** The packing list of each SKU's first pack-type, by SKU id. */
+async function listsBySku() {
+  const lists = await getSkuPackingLists();
+  const first = await query<{ sku_id: string; id: string }>(`select distinct on (sku_id) sku_id, id from sku_pack_type order by sku_id, sort_order, created_at`);
+  return Object.fromEntries(first.map((t) => [t.sku_id, lists[t.id] ?? []]));
+}
+
 /** Redoes the demo days' packing material from each SKU's standing packing list. */
 async function rebuildMaterials() {
   const scenario = await activeScenarioId();
-  const lists = await getSkuPackingLists();
+  const lists = await listsBySku();
   const old = await query<{ row_id: string }>(`select row_id from demo_seed where tbl = 'sku_pack_material' and old is null`);
   await query(`delete from sku_pack_material where id = any($1)`, [old.map((o) => o.row_id)]);
   await query(`delete from demo_seed where tbl = 'sku_pack_material'`);

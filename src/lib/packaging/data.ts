@@ -37,7 +37,7 @@ export async function getPackagingMaster(): Promise<PackagingRow[]> {
   );
   const [used, labels] = await Promise.all([
     query<{ packaging_id: string; code: string; name: string }>(
-      `select distinct i.packaging_id, coalesce(s.master_sku_no::text, s.code) as code, s.name from sku_packing_item i join sku s on s.id = i.sku_id
+      `select distinct i.packaging_id, coalesce(t.master_sku_no::text, s.master_sku_no::text, s.code) as code, s.name from sku_packing_item i join sku s on s.id = i.sku_id left join sku_pack_type t on t.id = i.pack_type_id
         where s.scenario_id = $1 order by s.name`, [scenario]),
     productLabels(),
   ]);

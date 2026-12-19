@@ -4,6 +4,9 @@
  * can't share a number, a SKU made outside gets none, and the migration's SQL gives the same number as the code.
  * Local database only; everything it makes is removed.
  *
+ * Also: a SKU packed two ways (single + box of 6) gets two batch numbers and one stock total, switching one pack off
+ * leaves the other, and 163 joins two split SKUs without changing what was packed.
+ *
  *   set -a; source .env.local; set +a; npx tsx db/pack-batch-selftest.ts
  */
 if (!/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "")) throw new Error("Local database only.");
@@ -33,6 +36,7 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
   // a scenario of our own when none is active, and test SKUs in it
   const had = await one<{ id: string }>(`select id from scenario order by (status = 'active') desc, created_at desc limit 1`);
   const made = { scenario: null as string | null, skus: [] as string[] };
+  let extra: string | null = null;
   try {
     if (!had) made.scenario = (await one<{ id: string }>(`insert into scenario (code, name, status) values ('selftest-batch', 'Batch selftest', 'active') returning id`))!.id;
     const scenario = had?.id ?? made.scenario!;
@@ -50,9 +54,15 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     const uht = await sku("ST-903", "Z", "W", 90, true);
     const none = await sku("ST-904", null, null, 7);
 
-    const { saveSkuDay, saveSku } = await import("@/app/daily/sku-actions");
+    const { saveSkuDay, savePackType, saveSkuPacking, deletePackType, createSku } = await import("@/app/daily/sku-actions");
     const day = "2026-12-05";
-    const row = (id: string, cases: string) => ({ sku_id: id, cases, loose_pcs: "0", materials: [] });
+    const pt = async (skuId: string, name = "Single") =>
+      (await one<{ id: string }>(`select id from sku_pack_type where sku_id = $1 and name = $2`, [skuId, name]))!.id;
+    const types = new Map<string, string>();
+    for (const id of made.skus) types.set(id, await pt(id));
+    check(types.size === 4, "a new SKU gets its first pack-type by itself");
+    const row = (id: string, cases: string, loose = "0") => ({ pack_type_id: types.get(id) ?? id, cases, loose_pcs: loose, materials: [] });
+    const setup = { name: "Single", pieces: "1", pcs_per_case: "12", case_unit: "CRT" };
     const res = await saveSkuDay(day, [row(a, "10"), row(b, "3"), row(uht, "4"), row(none, "2")]);
     check(res.ok, `a day's packing saves${res.ok ? "" : `: ${res.error}`}`);
     const got = async (id: string) => one<{ batch_no: string | null; ubd: string | null; shelf_days: number | null }>(
@@ -64,21 +74,19 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     check((await got(none))?.batch_no === null, "a SKU without letters is saved, with no number");
 
     // re-saving the day keeps the number even when the SKU's letters change
-    await query(`update sku set batch_size = 'V' where id = $1`, [a]);
+    await query(`update sku_pack_type set batch_size = 'V' where sku_id = $1`, [a]);
     await saveSkuDay(day, [row(a, "11")]);
     check((await got(a))?.batch_no === "AZ05LIY", "a number once given is kept as printed");
-    await query(`update sku set batch_size = 'Y' where id = $1`, [a]);
+    await query(`update sku_pack_type set batch_size = 'Y' where sku_id = $1`, [a]);
 
     // no two SKUs share letters, from the setup and in the database
-    const clash = await saveSku(b, { pcs_per_case: "12", bulk_product_id: "", bulk_qty_per_pc: "", pack_rate_per_pc: "", is_active: true, batch_product: "Z", batch_size: "Y" });
+    const clash = await savePackType(b, { ...setup, id: types.get(b), batch_product: "Z", batch_size: "Y" });
     check(!clash.ok && /already has batch letters/.test(clash.ok ? "" : clash.error), "the SKU setup refuses letters another SKU has");
-    const half = await saveSku(b, { pcs_per_case: "12", bulk_product_id: "", bulk_qty_per_pc: "", pack_rate_per_pc: "", is_active: true, batch_product: "Z", batch_size: "" });
+    const half = await savePackType(b, { ...setup, id: types.get(b), batch_product: "Z", batch_size: "" });
     check(!half.ok, "one letter without the other is refused");
-    const kept = await saveSku(b, { pcs_per_case: "12", bulk_product_id: "", bulk_qty_per_pc: "", pack_rate_per_pc: "", is_active: true });
-    check(kept.ok && (await one<{ s: string }>(`select batch_size as s from sku where id = $1`, [b]))?.s === "X", "saving setup without letters keeps them");
     let dbRefused = false;
-    try { await query(`update sku set batch_product = 'Z', batch_size = 'Y' where id = $1`, [b]); } catch { dbRefused = true; }
-    check(dbRefused, "the database refuses two SKUs with the same letters");
+    try { await query(`update sku_pack_type set batch_product = 'Z', batch_size = 'Y' where sku_id = $1`, [b]); } catch { dbRefused = true; }
+    check(dbRefused, "the database refuses two pack-types with the same letters");
     let dupRefused = false;
     try { await query(`update sku_pack_day set batch_no = 'AZ05LIY' where sku_id = $1 and day = $2`, [b, day]); } catch { dupRefused = true; }
     check(dupRefused, "the database refuses two batches with the same number");
@@ -106,7 +114,59 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "PASS" : "FAI
     check(!(await batchStock("2026-12-23")).some((x) => x.sku_code === "ST-901"), "a batch leaves stock the day after its UBD");
     check((await batchStock("2026-12-23", true)).some((x) => x.sku_code === "ST-901"), "and shows under past UBD");
     check(!(await batchStock("2026-12-04")).some((x) => x.sku_code === "ST-901"), "a batch is not in stock before its MFD");
+
+    // one SKU packed two ways: a single (CRT of 12) and a box of 6
+    const add = await savePackType(a, { name: "Box of 6", pieces: "1", pcs_per_case: "6", case_unit: "CBX", batch_product: "Z", batch_size: "U", pack_rate_per_pc: "2" });
+    check(add.ok, `a box of 6 is added to the SKU${add.ok ? "" : `: ${add.error}`}`);
+    const box = await pt(a, "Box of 6");
+    const day2 = "2026-12-08";
+    const both = await saveSkuDay(day2, [row(a, "2", "3"), row(box, "5")]);
+    check(both.ok, `single and box save on the same day${both.ok ? "" : `: ${both.error}`}`);
+    const { getSkuDay } = await import("@/lib/production/sku");
+    const rows = (await getSkuDay(day2)).filter((r) => r.sku_id === a);
+    check(rows.length === 2 && rows.map((r) => r.batch_no).join() === "AZ08LIY,AZ08LIU" && rows.every((r) => r.alt_packs), `each pack has its own row and batch number (${rows.map((r) => r.batch_no).join(", ")})`);
+    const st = (await batchStock(day2)).filter((x) => x.sku_code === "ST-901");
+    check(st.length === 1 && st[0].pieces === 132 + 27 + 30 && st[0].batches.length === 3, `stock is one SKU: 11x12 + 2x12+3 + 5 boxes x 6 = ${st[0]?.pieces}`);
+    const { getCosting } = await import("@/lib/costing/actual");
+    const cost = (await getCosting(day2, day2)).skus.filter((x) => x.code === "ST-901");
+    check(cost.length === 1 && cost[0].pcs === 57 && cost[0].cases * cost[0].pcs_per_case + cost[0].loose_pcs === 57 && cost[0].material_cost === 60, `costing counts 57 pieces once, with the box's packing cost only (${cost[0]?.pcs}, ₹${cost[0]?.material_cost})`);
+    const { dayReportData } = await import("@/lib/production/day-report");
+    const rep = JSON.stringify(await dayReportData(day2));
+    check(rep.includes("Selftest ST-901 (Box of 6)"), "the day report lists the box on its own line");
+    const { PACK_OPTIONS_SQL } = await import("@/lib/creditnote/data");
+    const opts = await query<{ name: string; pcs_per_case: number }>(`select name, pcs_per_case from (${PACK_OPTIONS_SQL}) x where name like 'Selftest ST-901%' order by pack_order`, [scenario]);
+    check(opts.length === 2 && opts[0].pcs_per_case === 12 && opts[1].pcs_per_case === 6, "credit notes offer both, each with its own case size");
+    await saveSkuDay(day2, [row(box, "0")]);
+    check((await getSkuDay(day2)).find((r) => r.pack_type_id === types.get(a))?.loose_pcs == 3, "clearing the box leaves the single as it was");
+    await savePackType(a, { name: "Box of 6", id: box, pieces: "1", pcs_per_case: "6", case_unit: "CBX", batch_product: "Z", batch_size: "U", is_active: false });
+    const left = (await getSkuDay("2026-12-09")).filter((r) => r.sku_id === a);
+    check(left.length === 1 && left[0].pack_type_name === "Single", "switching the box off leaves the single on the list");
+    check((await deletePackType(box)).ok && !(await deletePackType(types.get(b)!)).ok, "an unused pack can be removed, a packed or only one can't");
+    check((await saveSkuPacking(types.get(a)!, [])).ok, "a pack's standing list saves");
+    const mk = await createSku({ name: "Selftest new sku", pcs_per_case: "6", case_unit: "CBX" });
+    const ns = await one<{ id: string; n: number; p: number }>(`select s.id, count(*)::int as n, max(t.pcs_per_case) as p from sku s join sku_pack_type t on t.sku_id = s.id where s.scenario_id = $1 and s.code = 'selftest_new_sku' group by s.id`, [scenario]);
+    if (ns) made.skus.push(ns.id);
+    check(mk.ok && ns?.n === 1 && ns.p === 6, "a SKU added on the Product Master has one pack-type with its case size");
+
+    // 163 joins split SKUs, in a scenario of its own
+    const { readFileSync } = await import("node:fs");
+    const join = readFileSync("db/163_merge_single_box.sql", "utf8");
+    extra = (await one<{ id: string }>(`insert into scenario (code, name, status) values ('selftest-join', 'Join selftest', 'draft') returning id`))!.id;
+    const mk2 = async (code: string, pcs: number, s: string, active: boolean) => (await one<{ id: string }>(
+      `insert into sku (scenario_id, code, name, category, case_unit, pcs_per_case, bulk_qty_per_pc, batch_product, batch_size, is_active)
+       values ($1, $2, $3, 'Test', 'CBX', $4, 0.08, 'G', $5, $6) returning id`, [extra, code, `Join ${code}`, pcs, s, active]))!.id;
+    const single = await mk2("1043", 12, "R", false), split = await mk2("1044", 6, "Q", true);
+    await query(`insert into sku_pack_day (scenario_id, sku_id, day, cases, loose_pcs, batch_no) values ($1, $2, $3, 4, 1, 'AG05LIQ')`, [extra, split, day]);
+    await query(join); await query(join);
+    const after = await query<{ name: string; pcs_per_case: number; batch_size: string; on: boolean; m: string | null }>(
+      `select name, pcs_per_case, batch_size, is_active as on, master_sku_no::text as m from sku_pack_type where sku_id = $1 order by sort_order`, [single]);
+    const moved = await one<{ pcs: number; batch_no: string }>(`select ((d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces)::float8 as pcs, d.batch_no from sku_pack_day d join sku_pack_type t on t.id = d.pack_type_id where d.sku_id = $1`, [single]);
+    const act = await query<{ code: string; on: boolean }>(`select code, is_active as on from sku where scenario_id = $1 order by code`, [extra]);
+    check(after.length === 2 && after[1].name === "Box of 6" && after[1].pcs_per_case === 6 && after[1].batch_size === "Q" && after[1].on && !after[0].on && after[1].m === "1044", "163 puts the box under the single's SKU, with its own letters and case size");
+    check(moved?.pcs === 25 && moved.batch_no === "AG05LIQ", "what was packed keeps its pieces (25) and printed number");
+    check(act[0].on && !act[1].on, "the joined SKU is on, the old box row is off");
   } finally {
+    if (extra) await query(`delete from scenario where id = $1`, [extra]);
     if (made.skus.length) {
       await query(`delete from sku_pack_material where sku_id = any($1::uuid[])`, [made.skus]);
       await query(`delete from sku where id = any($1::uuid[])`, [made.skus]);

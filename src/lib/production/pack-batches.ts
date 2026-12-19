@@ -31,12 +31,13 @@ export async function packBatches(from: string, to: string, find?: string): Prom
   const [rows, labels] = await Promise.all([
     query<Omit<PackBatch, "label"> & { name: string; label_code: string }>(
       `select d.id, to_char(d.day, 'YYYY-MM-DD') as mfd, d.batch_no, to_char(d.ubd, 'YYYY-MM-DD') as ubd, d.shelf_days,
-              s.code as sku_code, coalesce(s.master_sku_no::text, s.code) as label_code, s.name, s.case_unit, s.pcs_per_case,
-              d.cases::float8 as cases, d.loose_pcs::float8 as loose_pcs, (d.cases * s.pcs_per_case + d.loose_pcs)::float8 as pieces,
+              s.code as sku_code, coalesce(t.master_sku_no::text, s.master_sku_no::text, s.code) as label_code, s.name, t.case_unit, t.pcs_per_case,
+              d.cases::float8 as cases, d.loose_pcs::float8 as loose_pcs, ((d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces)::float8 as pieces,
               case when b.id is null then null
                    else p.name || ' · ' || to_char(b.batch_date, 'DD Mon') || coalesce(' · #' || b.batch_no, '') end as bulk,
-              s.made_outside
+              t.made_outside
          from sku_pack_day d
+         join sku_pack_type t on t.id = d.pack_type_id
          join sku s on s.id = d.sku_id
          left join bulk_batch b on b.id = d.bulk_batch_id
          left join bulk_product p on p.id = b.bulk_product_id
@@ -69,29 +70,30 @@ export interface SkuStock {
  */
 export async function batchStock(today: string, expired = false): Promise<SkuStock[]> {
   const [rows, labels] = await Promise.all([
-    query<Omit<PackBatch, "label"> & { name: string; label_code: string }>(
+    query<Omit<PackBatch, "label"> & { name: string; label_code: string; sku_label: string }>(
       `select d.id, to_char(d.day, 'YYYY-MM-DD') as mfd, d.batch_no, to_char(d.ubd, 'YYYY-MM-DD') as ubd, d.shelf_days,
-              s.code as sku_code, coalesce(s.master_sku_no::text, s.code) as label_code, s.name, s.case_unit, s.pcs_per_case,
-              d.cases::float8 as cases, d.loose_pcs::float8 as loose_pcs, (d.cases * s.pcs_per_case + d.loose_pcs)::float8 as pieces,
+              s.code as sku_code, coalesce(t.master_sku_no::text, s.master_sku_no::text, s.code) as label_code, coalesce(s.master_sku_no::text, s.code) as sku_label, s.name, t.case_unit, t.pcs_per_case,
+              d.cases::float8 as cases, d.loose_pcs::float8 as loose_pcs, ((d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces)::float8 as pieces,
               case when b.id is null then null
                    else p.name || ' · ' || to_char(b.batch_date, 'DD Mon') || coalesce(' · #' || b.batch_no, '') end as bulk,
-              s.made_outside
+              t.made_outside
          from sku_pack_day d
+         join sku_pack_type t on t.id = d.pack_type_id
          join sku s on s.id = d.sku_id
          left join bulk_batch b on b.id = d.bulk_batch_id
          left join bulk_product p on p.id = b.bulk_product_id
         where d.scenario_id = $1 and d.batch_no is not null and (d.cases > 0 or d.loose_pcs > 0) and d.day <= $2::date
           and (case when $3 then coalesce(d.ubd, d.day + 30) < $2::date and coalesce(d.ubd, d.day + 30) >= $2::date - 30
                     else coalesce(d.ubd, d.day + 30) >= $2::date end)
-        order by s.sort_order, s.name, d.day`,
+        order by s.sort_order, s.name, d.day, t.sort_order`,
       [await activeScenarioId(), today, expired],
     ),
     productLabels(),
   ]);
   const out = new Map<string, SkuStock>();
-  for (const { name, label_code, ...r } of rows) {
+  for (const { name, label_code, sku_label, ...r } of rows) {
     const label = labelOf(labels, label_code, name);
-    const sku = out.get(r.sku_code) ?? { sku_code: r.sku_code, label, case_unit: r.case_unit, pcs_per_case: r.pcs_per_case, pieces: 0, batches: [] };
+    const sku = out.get(r.sku_code) ?? { sku_code: r.sku_code, label: labelOf(labels, sku_label, name), case_unit: r.case_unit, pcs_per_case: r.pcs_per_case, pieces: 0, batches: [] };
     sku.pieces += r.pieces;
     sku.batches.push({ ...r, label });
     out.set(r.sku_code, sku);
