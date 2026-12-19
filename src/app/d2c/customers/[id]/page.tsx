@@ -12,7 +12,7 @@ import { cookies } from "next/headers";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
 import { one } from "@/lib/db";
-import { WALLET_LABEL, walletOf } from "@/lib/shop/wallet";
+import { walletLabel, walletOf } from "@/lib/shop/wallet";
 import { listAddresses } from "@/lib/shop/addresses";
 
 export const dynamic = "force-dynamic";
@@ -106,7 +106,7 @@ export default async function D2cCustomerPage({ params }: { params: Promise<{ id
                 {wallet.txns.map((t) => (
                   <li key={t.id} className="flex items-start justify-between gap-3 py-2">
                     <span className="min-w-0">
-                      <span className="block">{WALLET_LABEL[t.kind]}{t.orderNo ? ` · ${t.orderNo}` : ""}{t.complaintNo ? ` · ${t.complaintNo}` : ""}</span>
+                      <span className="block">{walletLabel(t)}{t.orderNo ? ` · ${t.orderNo}` : ""}{t.complaintNo ? ` · ${t.complaintNo}` : ""}</span>
                       <span className="block text-xs text-muted-foreground">{when(t.at)}{t.byName ? ` · ${t.byName}` : ""}{t.note && t.kind !== "order_refund" ? ` · ${t.note}` : ""}</span>
                     </span>
                     <span className="shrink-0 text-right">

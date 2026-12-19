@@ -5,6 +5,9 @@ import { notifyOrderStatus, notifySubscription } from "@/lib/push";
 import { listProductsForDisplay, pricesFor } from "./catalog";
 import { deliveryRule } from "./orders";
 import { deliveryFor } from "./pricing";
+import { settleWalletOrder, walletPost, WalletError } from "./wallet";
+import { walletPayers } from "./wallet-subs";
+import type { ShopProduct } from "./catalog";
 
 /**
  * Subscriptions: a product delivered on a schedule. The plan (frequency, quantity) says what a
@@ -457,9 +460,24 @@ export async function generateOrders(day: string): Promise<{ created: number; it
   // subscriptions are paid by autopay, a period at a time (src/lib/shop/packs.ts): a day's order only while paid
   // days are left, made as 'prepaid' (already paid, nothing at the door). No autopay, no order.
   const prepaid = await prepaidCustomers([...byCustomer.keys()]);
+  // ... or from the Gaia wallet, a day at a time: the order is made only when the balance covers it (wallet-subs.ts)
+  const fromWallet = await walletPayers([...byCustomer.keys()]);
 
   let created = 0, items = 0;
   for (const [customerId, all] of byCustomer) {
+    if (fromWallet.has(customerId)) {
+      // routes are planned the evening before: a recharge late in the day starts from the next day, not today
+      if (day === todayIST() && hourIST() >= 6) {
+        skipped += all.length;
+        continue;
+      }
+      const made = await walletOrder(customerId, day, all, prices);
+      if (made) {
+        created++;
+        items += made;
+      } else skipped += all.length;
+      continue;
+    }
     if (!prepaid.has(customerId)) {
       skipped += all.length;
       continue;
@@ -501,6 +519,48 @@ export async function generateOrders(day: string): Promise<{ created: number; it
     }
   }
   return { created, items, skipped };
+}
+
+/**
+ * A wallet payer's order for [day]: made, and its amount taken from the wallet, in one transaction - or not at all
+ * when the balance does not cover it (no delivery that day; the "recharge" reminders have told them). Returns how
+ * many items it holds (0: not made).
+ */
+async function walletOrder(customerId: number, day: string, lines: { sub: Subscription; qty: number }[], prices: Map<string, ShopProduct>): Promise<number> {
+  const to = lines[lines.length - 1].sub;
+  const rows = lines.map(({ sub, qty }) => {
+    const p = prices.get(sub.sku_code)!;
+    return { sku: sub.sku_code, name: p.name, image: p.image, qty, unit: p.price, total: Math.round(p.price * qty * 100) / 100 };
+  });
+  const subtotal = Math.round(rows.reduce((n, r) => n + r.total, 0) * 100) / 100;
+  const fee = deliveryFor(subtotal, deliveryRule);
+  const total = Math.round((subtotal + fee) * 100) / 100;
+  let made: number | null;
+  try {
+    made = await tx(async (c) => {
+      const o = await c.query<{ id: number; order_no: string }>(
+        `insert into shop_order (name, phone, address, pincode, notes, lat, lng, subtotal, delivery_fee, total, status, customer_id, subscription_day, payment_method, payment_status)
+         values ($1, $2, $3, $4, $13, $5, $6, $7, $8, $9, 'confirmed', $10, $11, 'wallet', $12)
+         on conflict do nothing returning id, order_no`,
+        [to.name, to.phone, to.address, to.pincode, to.lat, to.lng, subtotal, fee, total, customerId, day, "paid", orderNote(lines.map((l) => l.sub))],
+      );
+      if (!o.rows.length) return null;
+      for (const r of rows) {
+        await c.query(
+          `insert into shop_order_item (order_id, sku_code, name, image_url, qty, unit_price, line_total) values ($1, $2, $3, $4, $5, $6, $7)`,
+          [o.rows[0].id, r.sku, r.name, r.image, r.qty, r.unit, r.total],
+        );
+      }
+      await walletPost(c, customerId, -total, "order", { orderId: o.rows[0].id, note: "Subscription delivery" });
+      return o.rows[0].id;
+    });
+  } catch (e) {
+    if (e instanceof WalletError) return 0; // not enough in the wallet: nothing made, nothing taken
+    throw e;
+  }
+  if (!made) return 0;
+  await notifyOrderStatus(made, "subscription");
+  return rows.reduce((n, r) => n + r.qty, 0);
 }
 
 /** What the rider reads on a subscription order: the customer's delivery instructions (the newest given), if any. */
@@ -547,8 +607,13 @@ export async function refreshMadeOrders(customerId: number): Promise<void> {
     if (rows.length && o.status === "cancelled" && o.payment_method === "prepaid" && (await packState(customerId)).daysLeft <= 0) continue;
     if (!rows.length) {
       if (o.status === "cancelled") continue;
-      const done = await query(`update shop_order set status = 'cancelled', notes = $2, updated_at = now() where id = $1 and status in ('placed', 'confirmed') and rider_id is null returning id`, [o.id, PAUSED_NOTE]);
-      if (done.length) await notifyOrderStatus(o.id, "cancelled");
+      const done = await tx(async (c) => {
+        const u = await c.query(`update shop_order set status = 'cancelled', notes = $2, updated_at = now() where id = $1 and status in ('placed', 'confirmed') and rider_id is null returning id`, [o.id, PAUSED_NOTE]);
+        // paid from the wallet: the money goes back (resuming takes it again)
+        if (u.rows.length && o.payment_method === "wallet") await settleWalletOrder(c, customerId, o.id, 0, PAUSED_NOTE);
+        return u.rows.length > 0;
+      });
+      if (done) await notifyOrderStatus(o.id, "cancelled");
       continue;
     }
     const subtotal = Math.round(rows.reduce((n, r) => n + r.total, 0) * 100) / 100;
@@ -569,7 +634,12 @@ export async function refreshMadeOrders(customerId: number): Promise<void> {
           [o.id, r.sku, r.name, r.image, r.qty, r.unit, r.total],
         );
       }
+      // paid from the wallet: it takes (or gives back) the difference; not enough balance leaves the order as it was
+      if (o.payment_method === "wallet") await settleWalletOrder(c, customerId, o.id, subtotal + fee, "Subscription changed");
       return o.status === "cancelled";
+    }).catch((e) => {
+      if (e instanceof WalletError) return null;
+      throw e;
     });
     if (back) await notifyOrderStatus(o.id, "subscription");
   }

@@ -16,6 +16,7 @@ export interface JobsRun {
   skipped?: "busy";
   subscriptions?: { today: number; tomorrow: number };
   autopay?: { notified: number; debited: number; checked: number };
+  reminders?: { sent: number };
   retailOrder?: { action: string; orderId?: number; note?: string };
   errors: string[];
   ms: number;
@@ -47,6 +48,14 @@ export async function runJobs(): Promise<JobsRun> {
         if (out.autopay.notified || out.autopay.debited) console.log(`[jobs] autopay: ${out.autopay.notified} notice(s), ${out.autopay.debited} debit(s), ${out.autopay.checked} checked`);
       } catch (e) {
         out.errors.push(`autopay: ${e instanceof Error ? e.message : e}`);
+      }
+      // "recharge soon" pushes to customers whose wallet (or paid autopay deliveries) run out within a week
+      try {
+        const { runReminders } = await import("@/lib/shop/wallet-subs");
+        out.reminders = await runReminders();
+        if (out.reminders.sent) console.log(`[jobs] ${out.reminders.sent} recharge reminder(s) sent`);
+      } catch (e) {
+        out.errors.push(`reminders: ${e instanceof Error ? e.message : e}`);
       }
       // from 9:30 PM: the Gaia app's orders for tomorrow as one distributor order (src/lib/shop/retail-order.ts)
       try {

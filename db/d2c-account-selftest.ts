@@ -1,5 +1,6 @@
 /**
- * Runs the Gaia app's sign-up, addresses, wallet recharge, wallet payment and Refer & Earn through the real API handlers,
+ * Runs the Gaia app's sign-up, addresses, wallet recharge, wallet payment, subscriptions paid from the wallet, the
+ * office's cash recharge, Refer & Earn and the "recharge soon" reminders through the real API handlers,
  * with Easebuzz and Ola answered here. It writes customers and orders, so it only runs on a database named *test*:
  *
  *   DATABASE_URL=postgres://.../costing_d2c_test EASEBUZZ_KEY=k EASEBUZZ_SALT=s npx tsx --conditions=react-server db/d2c-account-selftest.ts
@@ -32,9 +33,13 @@ async function main() {
   const topupCheck = await import("../src/app/api/shop/wallet/topup/[txnid]/route");
   const hook = await import("../src/app/api/payments/easebuzz/route");
   const referral = await import("../src/app/api/shop/referral/route");
+  const subsApi = await import("../src/app/api/shop/subscriptions/route");
+  const payBy = await import("../src/app/api/shop/subscriptions/pay-by/route");
   const { setOrderStatus } = await import("../src/lib/shop/orders");
   const { saveReferralSetting } = await import("../src/lib/shop/referral");
-  const { customerCalendar, setSubscriptionDelivery, setVacation, addDays, todayIST } = await import("../src/lib/shop/subscriptions");
+  const { depositToWallet } = await import("../src/lib/shop/wallet");
+  const { walletPlan, stepFor, runReminders } = await import("../src/lib/shop/wallet-subs");
+  const { customerCalendar, setSubscriptionDelivery, setVacation, addDays, todayIST, generateOrders, updateSubscription } = await import("../src/lib/shop/subscriptions");
   const { listProducts } = await import("../src/lib/shop/catalog");
 
   let ip = 0;
@@ -163,6 +168,65 @@ async function main() {
   ok("an existing customer gets the account but is not a new friend", i.s === 200 && /Shankar Nagar/.test(i.b.customer.address)
     && !(await one(`select 1 from shop_referral r join shop_customer c on c.id = r.friend_id where c.phone = $1`, [I])), i);
   await saveReferralSetting({ enabled: false, referrerAmount: 50, friendAmount: 50, minOrder: 0 }, "selftest");
+
+  console.log("\n-- subscription paid from the wallet");
+  const W = phone();
+  const wsu = await signUp(W, { firstName: "Meena", lastName: "Joshi", address: home });
+  const tW = wsu.b.token as string;
+  const wid = (await one<{ id: number }>(`select id from shop_customer where phone = $1`, [W]))!.id;
+  const tomorrow = addDays(todayIST(), 1);
+  const plan = { sku: p.sku, qty: 1, frequency: "daily", startDate: tomorrow, payBy: "wallet" };
+  const empty = await j(await subsApi.POST(req("/s", "POST", plan, tW)));
+  ok("empty wallet: asks for a recharge, saves nothing", empty.s === 409 && empty.b.needed > 0
+    && !(await one(`select 1 from shop_subscription where customer_id = $1`, [wid])), empty);
+  const office = await depositToWallet(wid, 250, "cash", "R-101", "Selftest");
+  ok("office cash recharge", office.ok && (await bal(W)) === 250, office);
+  ok("a bad mode is refused", !(await depositToWallet(wid, 10, "gold", "", "Selftest")).ok);
+  const ws = await j(await subsApi.POST(req("/s", "POST", plan, tW)));
+  ok("subscribed from the wallet, no UPI page", ws.s === 201 && !ws.b.url && ws.b.payBy === "wallet" && ws.b.wallet.deliveriesLeft > 0, ws);
+  const plan1 = await walletPlan(wid);
+  const each = Math.round((250 / Math.max(plan1.deliveriesLeft, 1)) * 100) / 100;
+  ok("shows how long it lasts and when to recharge", plan1.paidTill !== null && plan1.runsOutOn !== null && plan1.runsOutOn > plan1.paidTill!, { plan1, each });
+  const wv = (await j(await wallet.GET(req("/wallet", "GET", undefined, tW)))).b;
+  ok("the wallet screen gets the same", wv.subscription.payBy === "wallet" && wv.subscription.wallet.runsOutOn === plan1.runsOutOn
+    && wv.entries.some((e: Json) => e.label === "Recharge (cash)" && e.note === "R-101"), wv.subscription);
+  await generateOrders(tomorrow); await generateOrders(tomorrow);
+  const wo = await one<{ id: number; total: number; payment_method: string }>(
+    `select id, total::float8 as total, payment_method from shop_order where customer_id = $1 and subscription_day = $2`, [wid, tomorrow]);
+  ok("tomorrow's order made once, paid from the wallet", wo?.payment_method === "wallet" && (await bal(W)) === Math.round((250 - wo.total) * 100) / 100, wo);
+  await updateSubscription(wid, ws.b.id, { status: "paused" });
+  ok("paused before it left: the money comes back", (await bal(W)) === 250);
+  await updateSubscription(wid, ws.b.id, { status: "active" });
+  ok("resumed: taken again", (await bal(W)) === Math.round((250 - wo!.total) * 100) / 100);
+  await setOrderStatus(wo!.id, "cancelled"); await setOrderStatus(wo!.id, "cancelled");
+  ok("order cancelled: everything back, once", (await bal(W)) === 250);
+  const d2 = addDays(todayIST(), 2);
+  await query(`update shop_customer set wallet_balance = 0 where id = $1`, [wid]);
+  await query(`insert into shop_wallet_txn (customer_id, amount, balance_after, kind, note) values ($1, -250, 0, 'adjust', 'selftest empty')`, [wid]);
+  await generateOrders(d2);
+  ok("not enough in the wallet: no order, nothing taken", !(await one(`select 1 from shop_order where customer_id = $1 and subscription_day = $2`, [wid, d2])) && (await bal(W)) === 0);
+
+  console.log("\n-- recharge reminders");
+  ok("steps 7, 3, 1 and on the day", stepFor(9) === null && stepFor(7) === 7 && stepFor(5) === 7 && stepFor(3) === 3 && stepFor(2) === 3 && stepFor(1) === 1 && stepFor(0) === 0);
+  const noon = new Date(`${todayIST()}T06:30:00Z`); // 12 noon in India
+  await runReminders(noon);
+  const sent = await query<{ step: number }>(`select step from shop_wallet_reminder where customer_id = $1 and kind = 'wallet'`, [wid]);
+  const due = await walletPlan(wid);
+  const daysTo = Math.round((Date.parse(due.runsOutOn!) - Date.parse(todayIST())) / 86_400_000);
+  ok("one reminder, the latest step due (no burst of the older ones)", sent.length === 1 && sent[0].step === stepFor(daysTo), { sent, daysTo });
+  await runReminders(noon);
+  ok("not sent twice", (await query(`select 1 from shop_wallet_reminder where customer_id = $1`, [wid])).length === 1);
+  await query(`delete from shop_wallet_reminder where customer_id = $1`, [wid]);
+  await runReminders(new Date(`${todayIST()}T17:00:00Z`)); // 10:30 PM in India
+  ok("nothing at night", !(await one(`select 1 from shop_wallet_reminder where customer_id = $1`, [wid])));
+
+  console.log("\n-- back to autopay and again to the wallet");
+  const back = await j(await payBy.POST(req("/p", "POST", { payBy: "autopay" }, tW)));
+  const nowPay = (await one<{ s: string }>(`select sub_pay as s from shop_customer where id = $1`, [wid]))!.s;
+  ok("autopay could not be opened: it stays on the wallet", back.s === 200 ? nowPay === "autopay" : nowPay === "wallet", { back, nowPay });
+  await query(`update shop_customer set sub_pay = 'autopay' where id = $1`, [wid]);
+  const again = await j(await payBy.POST(req("/p", "POST", { payBy: "wallet" }, tW)));
+  ok("switch to the wallet when no autopay days are left", again.s === 200 && again.b.payBy === "wallet", again);
 
   console.log("\n-- subscription summary");
   const cid = (await one<{ id: number }>(`select id from shop_customer where phone = $1`, [A]))!.id;
