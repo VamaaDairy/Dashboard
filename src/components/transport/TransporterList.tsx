@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { deleteVehicle, saveTransporter, saveVehicle, setRouteLogin, setRouteTransporter } from "@/app/transport/actions";
+import { deleteVehicle, saveTransporter, saveVehicle, setLoginTransporter, setRouteLogin, setRouteTransporter } from "@/app/transport/actions";
 import { ActionForm, DeleteButton, Empty, Field, Section, SubmitButton, Text, THead, Th } from "@/components/tanks/ui";
 import { TRANSPORT_SECTIONS } from "@/lib/transport/sections";
 import type { DeliveryLogin, DeliveryRoute, TransportSection, TransporterRow, VehicleRow } from "@/lib/transport/data";
@@ -229,6 +229,58 @@ function RoutesTable({ routes, transporters, logins = [] }: { routes: DeliveryRo
   );
 }
 
+/** Each Delivery app login and the transporter of the master it drives for; changing one saves at once. */
+function LoginsTable({ logins, transporters, vehicles }: { logins: DeliveryLogin[]; transporters: TransporterRow[]; vehicles: VehicleRow[] }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const options = transporters.filter((t) => t.is_active);
+  return (
+    <Section title="Delivery app logins" description="The transporter each Gaia Delivery app login drives for. Dispatch offers that transporter's vehicles and drivers for the login's trips, and the app shows them.">
+      <div className={`overflow-x-auto ${pending ? "opacity-60" : ""}`}>
+        <table className="w-full text-[13px]">
+          <THead>
+            <Th align="left">Login</Th>
+            <Th align="left">Transporter</Th>
+            <Th align="left">Vehicles</Th>
+          </THead>
+          <tbody>
+            {logins.map((l) => {
+              const own = vehicles.filter((v) => v.active && v.transporter_id === l.transporter_id);
+              return (
+                <tr key={l.id} className="border-b border-border/70">
+                  <td className="px-3 py-1.5"><span className="font-semibold">{l.name}</span> <span className="text-muted-foreground">· {l.phone}</span></td>
+                  <td className="px-3 py-1.5">
+                    <select
+                      aria-label={`Transporter for ${l.name}`}
+                      value={l.transporter_id ?? ""}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        start(async () => {
+                          const res = await setLoginTransporter(l.id, v);
+                          setError(res.ok ? null : res.error);
+                        });
+                      }}
+                      className="w-full max-w-64 rounded-lg border border-border bg-input/30 px-2 py-1 text-[13px]"
+                    >
+                      <option value="">Not linked</option>
+                      {options.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </td>
+                  <td className="px-3 py-1.5 text-muted-foreground">
+                    {l.transporter_id ? (own.length ? own.map((v) => v.vehicle_no).join(", ") : "No active vehicles") : (l.vehicle_no ?? "")}
+                  </td>
+                </tr>
+              );
+            })}
+            {logins.length === 0 ? <Empty colSpan={3}>No Delivery app logins yet.</Empty> : null}
+          </tbody>
+        </table>
+      </div>
+      {error ? <p className="px-4 py-2 text-[12px] font-semibold text-destructive">{error}</p> : null}
+    </Section>
+  );
+}
+
 export function TransporterList({
   section, title, description, transporters, vehicles = [], routes, logins,
 }: {
@@ -349,6 +401,7 @@ export function TransporterList({
       </Section>
 
       {routes ? <RoutesTable routes={routes} transporters={transporters} logins={logins} /> : null}
+      {logins ? <LoginsTable logins={logins} transporters={transporters} vehicles={vehicles} /> : null}
     </div>
   );
 }

@@ -145,6 +145,10 @@ export interface Trip {
   status: TripStatus;
   transporter: { id: number; name: string; phone: string; lat: number | null; lng: number | null; locationAt: string | null } | null;
   vehicleNo: string | null;
+  /** the Transport master's vehicle that goes, and its driver as they were when the trip was planned */
+  vehicleId: string | null;
+  driverName: string | null;
+  driverPhone: string | null;
   notes: string | null;
   createdBy: string | null;
   createdAt: string;
@@ -166,6 +170,7 @@ const PHOTO = `(select ${photoUrlOf("pi")} from fp_product_image pi where pi.pro
 
 const TRIP_SELECT = `
   select t.id, t.trip_date::text as date, t.route_id as "routeId", t.route_name as route, t.status, t.vehicle_no as "vehicleNo",
+         t.vehicle_id as "vehicleId", t.driver_name as "driverName", t.driver_phone as "driverPhone",
          t.notes, t.created_by as "createdBy", t.created_at as "createdAt", t.started_at as "startedAt", t.ended_at as "endedAt",
          t.loaded_at as "loadedAt", t.loaded_by as "loadedBy", t.dispatched_at as "dispatchedAt", t.dispatched_by as "dispatchedBy",
          case when r.id is null then null else json_build_object('id', r.id, 'name', r.name, 'phone', r.phone, 'lat', r.lat, 'lng', r.lng, 'locationAt', r.location_at) end as transporter,
@@ -220,9 +225,51 @@ export async function tripTrack(t: Trip): Promise<{ segments: LngLat[][]; metres
   return { segments: tr.segments, metres: tr.metres, pings };
 }
 
+/** The Delivery app logins, each with the Transport master's transporter it belongs to (masterId). */
 export const transporters = () =>
-  query<{ id: number; name: string; phone: string; vehicleNo: string | null; active: boolean }>(
-    `select id, name, phone, vehicle_no as "vehicleNo", active from shop_rider where kind = 'transporter' order by active desc, name`,
+  query<{ id: number; name: string; phone: string; vehicleNo: string | null; active: boolean; masterId: string | null }>(
+    `select id, name, phone, vehicle_no as "vehicleNo", active, transporter_id as "masterId"
+       from shop_rider where kind = 'transporter' order by active desc, name`,
+  );
+
+export interface MasterVehicle { id: string; masterId: string; transporter: string; vehicleNo: string; type: string | null; driverName: string | null; driverPhone: string | null }
+
+/** The Transport master's active delivery vehicles and their drivers, to send a trip with. */
+export const masterVehicles = () =>
+  query<MasterVehicle>(
+    `select v.id, v.transporter_id as "masterId", t.name as transporter, v.vehicle_no as "vehicleNo", v.vehicle_type as type,
+            v.driver_name as "driverName", v.driver_phone as "driverPhone"
+       from transporter_vehicle v join transporter t on t.id = v.transporter_id
+      where v.active and t.is_active and t.section = 'delivery'
+        and t.scenario_id = (select id from scenario order by (status = 'active') desc, created_at desc limit 1)
+      order by t.name, v.vehicle_no`,
+  );
+
+export interface RiderMaster {
+  /** the Transport master transporter the login drives for */
+  transporter: string | null;
+  vehicles: Array<{ vehicleNo: string; type: string | null; driverName: string | null; driverPhone: string | null }>;
+  /** the routes whose trips go to this login (Transport > Delivery outside plant) */
+  routes: string[];
+}
+
+/** What the Transport master holds for a Delivery app login: its transporter, their active vehicles and drivers, its routes. */
+export async function riderMaster(riderId: number): Promise<RiderMaster> {
+  const t = await one<{ name: string; id: string }>(
+    `select t.name, t.id from shop_rider s join transporter t on t.id = s.transporter_id where s.id = $1`, [riderId]);
+  const [vehicles, routes] = await Promise.all([
+    t ? query<RiderMaster["vehicles"][number]>(
+      `select vehicle_no as "vehicleNo", vehicle_type as type, driver_name as "driverName", driver_phone as "driverPhone"
+         from transporter_vehicle where transporter_id = $1 and active order by vehicle_no`, [t.id]) : Promise.resolve([]),
+    query<{ name: string }>(`select name from route_order_route where rider_id = $1 and active order by sort, id`, [riderId]),
+  ]);
+  return { transporter: t?.name ?? null, vehicles, routes: routes.map((r) => r.name) };
+}
+
+/** Each route's transporter (Transport master) and Delivery app login, as set on Transport > Delivery outside plant. */
+export const routeAssignments = () =>
+  query<{ id: number; masterId: string | null; riderId: number | null }>(
+    `select id, transporter_id as "masterId", rider_id as "riderId" from route_order_route`,
   );
 
 // ------------------------------------------------------------------------------------------------ office actions
@@ -257,10 +304,42 @@ async function checkOrders(c: PoolClient, uids: string[], tripId: number | null)
   return null;
 }
 
-async function transporterOk(c: PoolClient, id: number | null): Promise<{ vehicle: string | null } | string> {
-  if (id === null) return { vehicle: null };
-  const r = (await c.query<{ vehicle_no: string | null }>(`select vehicle_no from shop_rider where id = $1 and kind = 'transporter' and active`, [id])).rows[0];
-  return r ? { vehicle: r.vehicle_no } : "Pick an active transporter.";
+type TripVehicle = { vehicleNo: string | null; vehicleId: string | null; driverName: string | null; driverPhone: string | null };
+
+/**
+ * Checks the login and works out the trip's vehicle from the Transport master: the vehicle picked (it must be one of the
+ * login's transporter's), or a typed number that is one of theirs, or - nothing given - their only active vehicle;
+ * failing that the number typed or the one on the login.
+ */
+async function tripVehicle(
+  c: PoolClient, riderId: number | null, routeId: number | null, vehicleId: string | null | undefined, typed: string | null,
+): Promise<TripVehicle | string> {
+  let login: { vehicle_no: string | null; transporter_id: string | null } | undefined;
+  if (riderId !== null) {
+    login = (await c.query<{ vehicle_no: string | null; transporter_id: string | null }>(
+      `select vehicle_no, transporter_id from shop_rider where id = $1 and kind = 'transporter' and active`, [riderId])).rows[0];
+    if (!login) return "Pick an active transporter.";
+  }
+  const routeMaster = routeId === null ? null
+    : (await c.query<{ m: string | null }>(`select transporter_id as m from route_order_route where id = $1`, [routeId])).rows[0]?.m ?? null;
+  const master = login?.transporter_id ?? routeMaster;
+  type V = { id: string; transporter_id: string; vehicle_no: string; driver_name: string | null; driver_phone: string | null };
+  const from = (v: V): TripVehicle => ({ vehicleNo: v.vehicle_no, vehicleId: v.id, driverName: v.driver_name, driverPhone: v.driver_phone });
+  const cols = `id, transporter_id, vehicle_no, driver_name, driver_phone`;
+  if (vehicleId) {
+    const v = (await c.query<V>(`select ${cols} from transporter_vehicle where id = $1 and active`, [vehicleId])).rows[0];
+    if (!v) return "That vehicle is no longer in the Transport master.";
+    if (login?.transporter_id && v.transporter_id !== login.transporter_id) return `Vehicle ${v.vehicle_no} belongs to another transporter.`;
+    return from(v);
+  }
+  const no = typed?.trim().toUpperCase() || null;
+  if (master) {
+    const list = (await c.query<V>(`select ${cols} from transporter_vehicle where transporter_id = $1 and active order by vehicle_no`, [master])).rows;
+    const norm = (x: string) => x.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+    const match = no ? list.find((v) => norm(v.vehicle_no) === norm(no)) : list.length === 1 ? list[0] : undefined;
+    if (match) return from(match);
+  }
+  return { vehicleNo: no || login?.vehicle_no || null, vehicleId: null, driverName: null, driverPhone: null };
 }
 
 export interface TripInput {
@@ -270,6 +349,8 @@ export interface TripInput {
   orderUids: string[];
   transporterId: number | null;
   vehicleNo: string | null;
+  /** a vehicle of the Transport master; wins over vehicleNo */
+  vehicleId?: string | null;
   notes: string | null;
 }
 
@@ -283,13 +364,13 @@ export async function createTrip(input: TripInput, who: string, opts: { confirme
   return tx(async (c) => {
     const bad = await checkOrders(c, uids, null);
     if (bad) return { ok: false as const, error: bad };
-    const tr = await transporterOk(c, input.transporterId);
+    const tr = await tripVehicle(c, input.transporterId, input.routeId, input.vehicleId, input.vehicleNo);
     if (typeof tr === "string") return { ok: false as const, error: tr };
     const { rows } = await c.query<{ id: number }>(
-      `insert into dist_trip (trip_date, route_id, route_name, transporter_id, vehicle_no, notes, created_by, dispatched_at, dispatched_by)
-       values ($1, $2, $3, $4, $5, $6, $7, case when $8::boolean then now() end, case when $8::boolean then $7 end) returning id`,
+      `insert into dist_trip (trip_date, route_id, route_name, transporter_id, vehicle_no, vehicle_id, driver_name, driver_phone, notes, created_by, dispatched_at, dispatched_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, case when $11::boolean then now() end, case when $11::boolean then $10 end) returning id`,
       [input.date, input.routeId, input.routeName.trim().slice(0, 80) || "Trip", input.transporterId,
-        (input.vehicleNo?.trim().toUpperCase() || tr.vehicle || null), input.notes?.trim().slice(0, 300) || null, who, confirmed],
+        tr.vehicleNo, tr.vehicleId, tr.driverName, tr.driverPhone, input.notes?.trim().slice(0, 300) || null, who, confirmed],
     );
     const id = rows[0].id;
     // the stops in the shortest way round from the plant by road (byRoadFromPlant); the office can still reorder them
@@ -323,17 +404,19 @@ export async function updateTrip(
   let newTransporter: number | null = null;
   let confirmed = false;
   const r = await tx(async (c) => {
-    const t = (await c.query<{ status: string; transporter_id: number | null; dispatched_at: string | null }>(
-      `select status, transporter_id, dispatched_at from dist_trip where id = $1 for update`, [id])).rows[0];
+    const t = (await c.query<{ status: string; transporter_id: number | null; dispatched_at: string | null; route_id: number | null }>(
+      `select status, transporter_id, dispatched_at, route_id from dist_trip where id = $1 for update`, [id])).rows[0];
     if (!t) return { ok: false as const, error: "That trip no longer exists." };
     if (t.status !== "planned") return { ok: false as const, error: "Only a trip that has not started can be changed." };
     const bad = await checkOrders(c, uids, id);
     if (bad) return { ok: false as const, error: bad };
-    const tr = await transporterOk(c, input.transporterId);
+    const tr = await tripVehicle(c, input.transporterId, t.route_id, input.vehicleId, input.vehicleNo);
     if (typeof tr === "string") return { ok: false as const, error: tr };
     await c.query(
-      `update dist_trip set transporter_id = $2, vehicle_no = $3, notes = $4, route_name = coalesce($5, route_name), updated_at = now() where id = $1`,
-      [id, input.transporterId, input.vehicleNo?.trim().toUpperCase() || tr.vehicle || null, input.notes?.trim().slice(0, 300) || null, input.routeName?.trim().slice(0, 80) || null],
+      `update dist_trip set transporter_id = $2, vehicle_no = $3, vehicle_id = $4, driver_name = $5, driver_phone = $6,
+              notes = $7, route_name = coalesce($8, route_name), updated_at = now() where id = $1`,
+      [id, input.transporterId, tr.vehicleNo, tr.vehicleId, tr.driverName, tr.driverPhone,
+        input.notes?.trim().slice(0, 300) || null, input.routeName?.trim().slice(0, 80) || null],
     );
     // different stops, a different load: it has to be accepted again
     const had = (await c.query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1`, [id])).rows.map((x) => x.uid);
@@ -788,14 +871,14 @@ export async function autoTrips(date: string, uids: string[], who: string): Prom
   }
   for (const g of groups.values()) {
     if (!g.rider || g.routeId === null) { if (!out.manual.includes(g.route)) out.manual.push(g.route); continue; }
-    const open = await one<{ id: number; vehicle_no: string | null; notes: string | null }>(
-      `select id, vehicle_no, notes from dist_trip where trip_date = $1::date and route_id = $2 and transporter_id = $3 and status = 'planned' order by id desc limit 1`,
+    const open = await one<{ id: number; vehicle_no: string | null; vehicle_id: string | null; notes: string | null }>(
+      `select id, vehicle_no, vehicle_id, notes from dist_trip where trip_date = $1::date and route_id = $2 and transporter_id = $3 and status = 'planned' order by id desc limit 1`,
       [date, g.routeId, g.rider],
     );
     if (open) {
       const have = (await query<{ uid: string }>(`select order_uid as uid from dist_trip_stop where trip_id = $1 order by seq`, [open.id])).map((x) => x.uid);
       const add = await byRoadFromPlant(g.uids);
-      const r = await updateTrip(open.id, { orderUids: [...have, ...add], transporterId: g.rider, vehicleNo: open.vehicle_no, notes: open.notes }, who, { reconfirm: true });
+      const r = await updateTrip(open.id, { orderUids: [...have, ...add], transporterId: g.rider, vehicleNo: open.vehicle_no, vehicleId: open.vehicle_id, notes: open.notes }, who, { reconfirm: true });
       if (r.ok) out.trips.push({ route: g.route, tripId: open.id, stops: have.length + add.length, joined: true });
       else out.errors.push(`${g.route}: ${r.error}`);
     } else {

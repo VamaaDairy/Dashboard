@@ -114,11 +114,15 @@ export async function getVehicles(section: TransportSection): Promise<VehicleRow
   );
 }
 
-export interface DeliveryLogin { id: number; name: string; phone: string; vehicle_no: string | null }
+export interface DeliveryLogin {
+  id: number; name: string; phone: string; vehicle_no: string | null;
+  /** the Transport master transporter this login drives for: its vehicles and drivers go on the login's trips */
+  transporter_id: string | null;
+}
 
 /** The Gaia Delivery app's transporter logins, to give routes to. */
 export async function getDeliveryLogins(): Promise<DeliveryLogin[]> {
-  return query<DeliveryLogin>(`select id, name, phone, vehicle_no from shop_rider where kind = 'transporter' and active order by name`);
+  return query<DeliveryLogin>(`select id, name, phone, vehicle_no, transporter_id from shop_rider where kind = 'transporter' and active order by name`);
 }
 
 /** Every route of the Route sheet with the transporter that runs it. */
