@@ -3,19 +3,27 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import type { DispatchOrder, Trip } from "@/lib/dispatch";
+import type { DispatchOrder, MasterVehicle, Trip } from "@/lib/dispatch";
 import { updateTripAction } from "../actions";
+import { VehiclePick, vehiclesFor } from "../vehicle-pick";
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 type Stop = { uid: string; orderId: number; buyer: string; address: string | null; qty: number; total: number };
 
 /** A planned trip: who drives it, the vehicle, and its stops - their order, adding a waiting order. */
-export function TripEditor({ trip, transporters, more }: { trip: Trip; transporters: Array<{ id: number; name: string; vehicleNo: string | null }>; more: DispatchOrder[] }) {
+export function TripEditor({ trip, transporters, more, vehicles = [], routeMaster = null }: {
+  trip: Trip; transporters: Array<{ id: number; name: string; vehicleNo: string | null; masterId: string | null }>; more: DispatchOrder[];
+  /** the Transport master's vehicles, and the trip's route's transporter there */
+  vehicles?: MasterVehicle[]; routeMaster?: string | null;
+}) {
   const router = useRouter();
   const [stops, setStops] = useState<Stop[]>(trip.stops.map((s) => ({ uid: s.orderUid, orderId: s.orderId, buyer: s.buyer, address: s.address, qty: s.qty, total: s.total })));
   const [truck, setTruck] = useState(trip.transporter ? String(trip.transporter.id) : "");
   const [vehicle, setVehicle] = useState(trip.vehicleNo ?? "");
+  const [vehicleId, setVehicleId] = useState(trip.vehicleId ?? "");
+  const masterOf = (id: string) => transporters.find((x) => String(x.id) === id)?.masterId ?? routeMaster;
+  const truckVehicles = vehiclesFor(vehicles, masterOf(truck));
   const [name, setName] = useState(trip.route);
   const [add, setAdd] = useState("");
   const [error, setError] = useState("");
@@ -24,7 +32,7 @@ export function TripEditor({ trip, transporters, more }: { trip: Trip; transport
   const extra = more.filter((o) => !stops.some((s) => s.uid === o.uid));
   const save = () =>
     start(async () => {
-      const r = await updateTripAction(trip.id, { orderUids: stops.map((s) => s.uid), transporterId: truck ? Number(truck) : null, vehicleNo: vehicle || null, notes: trip.notes, routeName: name });
+      const r = await updateTripAction(trip.id, { orderUids: stops.map((s) => s.uid), transporterId: truck ? Number(truck) : null, vehicleNo: vehicle || null, vehicleId: vehicleId || null, notes: trip.notes, routeName: name });
       if (!r.ok) return setError(r.error);
       setError("");
       router.refresh();
@@ -36,13 +44,20 @@ export function TripEditor({ trip, transporters, more }: { trip: Trip; transport
       <div className="grid gap-2 @lg:grid-cols-3">
         <label className="text-[12px] text-muted-foreground">Trip name<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground" /></label>
         <label className="text-[12px] text-muted-foreground">Transporter
-          <select value={truck} onChange={(e) => { setTruck(e.target.value); const t = transporters.find((x) => String(x.id) === e.target.value); if (t?.vehicleNo) setVehicle(t.vehicleNo); }}
+          <select value={truck} onChange={(e) => {
+              setTruck(e.target.value);
+              const list = vehiclesFor(vehicles, masterOf(e.target.value));
+              const t = transporters.find((x) => String(x.id) === e.target.value);
+              if (list.length) { setVehicleId(list[0].id); setVehicle(list[0].vehicleNo); } else { setVehicleId(""); if (t?.vehicleNo) setVehicle(t.vehicleNo); }
+            }}
             className="mt-1 h-9 w-full rounded-lg border border-input bg-background px-2 text-sm text-foreground">
             <option value="">Not assigned</option>
             {transporters.map((t) => <option key={t.id} value={t.id}>{t.name}{t.vehicleNo ? ` · ${t.vehicleNo}` : ""}</option>)}
           </select>
         </label>
-        <label className="text-[12px] text-muted-foreground">Vehicle no.<input value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} className="mt-1 h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-sm uppercase text-foreground" /></label>
+        <div className="text-[12px] text-muted-foreground">Vehicle
+          <div className="mt-1"><VehiclePick vehicles={truckVehicles} vehicleId={vehicleId} vehicleNo={vehicle} onChange={(v) => { setVehicleId(v.vehicleId); setVehicle(v.vehicleNo); }} /></div>
+        </div>
       </div>
 
       <ol className="divide-y divide-border rounded-lg border border-border">

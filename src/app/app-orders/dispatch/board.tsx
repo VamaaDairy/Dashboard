@@ -7,11 +7,12 @@ import { MapPinOff, PackageCheck, Truck } from "lucide-react";
 import { DispatchMap, type MapLine, type MapPin } from "@/components/shop/DispatchMap";
 import { GREY, NAVY, ROUTE_COLOURS } from "@/components/shop/route-colors";
 import { PLAN_SOLID } from "@/components/shop/RouteMap";
-import type { DispatchOrder, Trip } from "@/lib/dispatch";
+import type { DispatchOrder, MasterVehicle, Trip } from "@/lib/dispatch";
 import type { LngLat } from "@/lib/shop/track";
 import { cn } from "@/lib/utils";
 import { cancelTripAction, confirmDispatchAction, createTripAction, previewTripRoadAction } from "./actions";
 import { ScreenBox } from "./screen";
+import { VehiclePick, vehiclesFor } from "./vehicle-pick";
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const num = (n: number) => (Number.isInteger(n) ? n.toLocaleString("en-IN") : n.toFixed(1));
@@ -33,10 +34,13 @@ export function TripStatusPill({ status }: { status: Trip["status"] }) {
   return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset", TRIP_STATUS[status].cls)}>{TRIP_STATUS[status].label}</span>;
 }
 
-type Truck = { id: number; name: string; phone: string; vehicleNo: string | null };
+type Truck = { id: number; name: string; phone: string; vehicleNo: string | null; masterId: string | null };
+/** a route's transporter (Transport master) and Delivery app login */
+type RouteSet = { id: number; masterId: string | null; riderId: number | null };
 
-export function DispatchBoard({ date, orders, trips, transporters, canEdit, view = "routes", plant }: {
-  date: string; orders: DispatchOrder[]; trips: Trip[]; transporters: Truck[]; canEdit: boolean; view?: PlanView; plant: { name: string; lat: number; lng: number };
+export function DispatchBoard({ date, orders, trips, transporters, vehicles = [], routeSets = [], canEdit, view = "routes", plant }: {
+  date: string; orders: DispatchOrder[]; trips: Trip[]; transporters: Truck[]; vehicles?: MasterVehicle[]; routeSets?: RouteSet[];
+  canEdit: boolean; view?: PlanView; plant: { name: string; lat: number; lng: number };
 }) {
   const router = useRouter();
   const waiting = orders.filter((o) => o.tripId === null);
@@ -50,6 +54,7 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
   const [picked, setPicked] = useState<string[]>([]);
   const [truck, setTruck] = useState<string>("");
   const [vehicle, setVehicle] = useState("");
+  const [vehicleId, setVehicleId] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
@@ -83,9 +88,29 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
 
   const pickedOrders = waiting.filter((o) => picked.includes(o.uid));
   const routeOf = pickedOrders[0]?.route ?? "";
-  const toggle = (uid: string) => setPicked((p) => (p.includes(uid) ? p.filter((x) => x !== uid) : [...p, uid]));
+  const routeSet = routeSets.find((r) => r.id === pickedOrders[0]?.routeId);
+  // the vehicles of the login's transporter in the Transport master, else of the route's transporter
+  const truckVehicles = vehiclesFor(vehicles, transporters.find((t) => String(t.id) === truck)?.masterId ?? routeSet?.masterId);
+  const chooseTruck = (id: string, routeId?: number | null) => {
+    setTruck(id);
+    const t = transporters.find((x) => String(x.id) === id);
+    const list = vehiclesFor(vehicles, t?.masterId ?? routeSets.find((r) => r.id === (routeId ?? pickedOrders[0]?.routeId))?.masterId);
+    if (list.length) { setVehicleId(list[0].id); setVehicle(list[0].vehicleNo); }
+    else { setVehicleId(""); setVehicle(t?.vehicleNo ?? ""); }
+  };
+  // the first order picked brings its route's login and vehicle, as set on Transport > Delivery outside plant
+  const prefill = (o: DispatchOrder | undefined) => {
+    if (!o || picked.length || truck) return;
+    const rs = routeSets.find((r) => r.id === o.routeId);
+    if (rs?.riderId && transporters.some((t) => t.id === rs.riderId)) chooseTruck(String(rs.riderId), o.routeId);
+  };
+  const toggle = (uid: string) => {
+    if (!picked.includes(uid)) prefill(waiting.find((o) => o.uid === uid));
+    setPicked((p) => (p.includes(uid) ? p.filter((x) => x !== uid) : [...p, uid]));
+  };
   const pickRoute = (list: DispatchOrder[]) => {
     const all = list.every((o) => picked.includes(o.uid));
+    if (!all) prefill(list[0]);
     setPicked((p) => (all ? p.filter((x) => !list.some((o) => o.uid === x)) : [...new Set([...p, ...list.map((o) => o.uid)])]));
     if (!name) setName(list[0].route);
   };
@@ -95,10 +120,10 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
       const first = pickedOrders[0];
       const r = await createTripAction({
         date, routeId: first?.routeId ?? null, routeName: name || routeOf || "Trip", orderUids: picked,
-        transporterId: truck ? Number(truck) : null, vehicleNo: vehicle || null, notes: null,
+        transporterId: truck ? Number(truck) : null, vehicleNo: vehicle || null, vehicleId: vehicleId || null, notes: null,
       });
       if (!r.ok) return setError(r.error);
-      setError(""); setPicked([]); setName(""); setVehicle(""); setTruck("");
+      setError(""); setPicked([]); setName(""); setVehicle(""); setVehicleId(""); setTruck("");
       router.refresh();
     });
 
@@ -187,12 +212,12 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder={routeOf || "Trip name"} className="h-9 rounded-lg border border-input bg-background px-3 text-sm" />
-                <select value={truck} onChange={(e) => { setTruck(e.target.value); const t = transporters.find((x) => String(x.id) === e.target.value); if (t?.vehicleNo && !vehicle) setVehicle(t.vehicleNo); }}
+                <select value={truck} onChange={(e) => chooseTruck(e.target.value)}
                   className="h-9 rounded-lg border border-input bg-background px-2 text-sm">
                   <option value="">Transporter (assign later)</option>
                   {transporters.map((t) => <option key={t.id} value={t.id}>{t.name}{t.vehicleNo ? ` · ${t.vehicleNo}` : ""}</option>)}
                 </select>
-                <input value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} placeholder="Vehicle no." className="h-9 rounded-lg border border-input bg-background px-3 text-sm uppercase" />
+                <VehiclePick vehicles={truckVehicles} vehicleId={vehicleId} vehicleNo={vehicle} onChange={(v) => { setVehicleId(v.vehicleId); setVehicle(v.vehicleNo); }} />
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" disabled={pending} onClick={plan} className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60">{pending ? "Planning…" : "Plan trip"}</button>
@@ -230,6 +255,7 @@ export function DispatchBoard({ date, orders, trips, transporters, canEdit, view
                 <div className="mt-1 text-[13px] text-muted-foreground">
                   {t.transporter ? <>{t.transporter.name} · {t.transporter.phone}</> : <span className="text-muted-foreground">No transporter yet</span>}
                   {t.vehicleNo ? <> · <span className="font-mono">{t.vehicleNo}</span></> : null}
+                  {t.driverName ? <> · driver {t.driverName}{t.driverPhone ? ` ${t.driverPhone}` : ""}</> : null}
                 </div>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                   <div className="h-full rounded-full bg-primary" style={{ width: `${t.stops.length ? (done / t.stops.length) * 100 : 0}%` }} />

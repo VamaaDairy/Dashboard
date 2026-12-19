@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
-import { dispatchOrders, getTrip, transporters, tripDeviation, tripRoadPath, tripTrack, type Trip } from "@/lib/dispatch";
+import { dispatchOrders, getTrip, masterVehicles, routeAssignments, transporters, tripDeviation, tripRoadPath, tripTrack, type Trip } from "@/lib/dispatch";
 import { tripTimeline } from "@/lib/dispatch/timeline";
 import { cn } from "@/lib/utils";
 import { TripStatusPill } from "../board";
@@ -31,9 +31,10 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
   if (!Number.isInteger(id) || id < 1) notFound();
   const t = await getTrip(id);
   if (!t) notFound();
-  const [track, road, me, trucks, day] = await Promise.all([
+  const [track, road, me, trucks, day, vehicles, routeSets] = await Promise.all([
     tripTrack(t), tripRoadPath(t), userFromToken((await cookies()).get("session")?.value), transporters(),
     t.status === "planned" ? dispatchOrders(t.date) : Promise.resolve([]),
+    t.status === "planned" ? masterVehicles() : Promise.resolve([]), t.status === "planned" ? routeAssignments() : Promise.resolve([]),
   ]);
   const canEdit = !!me && atLeast(levelFor(me, "apporders"), "edit");
   const dev = t.startedAt ? tripDeviation(t.stops, road, track.pings) : null;
@@ -43,6 +44,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
   const facts = [
     tr ? `${tr.name} · ${tr.phone}` : "No transporter yet",
     t.vehicleNo,
+    t.driverName ? `driver ${t.driverName}${t.driverPhone ? ` ${t.driverPhone}` : ""}` : null,
     t.startedAt ? `left ${at(t.startedAt)}` : null,
     t.endedAt ? `back ${at(t.endedAt)}` : null,
   ].filter(Boolean);
@@ -71,7 +73,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
         timeline={tripTimeline(t, track.pings)}
         noPin={t.stops.filter((s) => s.lat === null).length}
         stopsPanel={canEdit && t.status === "planned"
-          ? <div className="p-3"><TripEditor trip={t} transporters={trucks.filter((x) => x.active)} more={day.filter((o) => o.tripId === null)} /></div>
+          ? <div className="p-3"><TripEditor trip={t} transporters={trucks.filter((x) => x.active)} more={day.filter((o) => o.tripId === null)} vehicles={vehicles} routeMaster={routeSets.find((r) => r.id === t.routeId)?.masterId ?? null} /></div>
           : <StopsList t={t} lateAfter={lateAfter} />}
       />
       {live ? <Refresh seconds={20} /> : null}

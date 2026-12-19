@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { fail, readJson, tooMany } from "@/lib/shop/api";
 import { lockedMessage, pinCleared, pinFailed, pinLockedFor } from "@/lib/pin-guard";
 import { riderLogin, type PartnerKind } from "@/lib/shop/rider";
+import { riderMaster } from "@/lib/dispatch";
 
 export const dynamic = "force-dynamic";
 
@@ -24,5 +25,8 @@ export async function POST(req: NextRequest) {
   await pinCleared("rider", phone);
   if (r === "wrong-kind") return fail(401, kind === "transporter" ? "This number is set up as a delivery boy. Choose Delivery Boy to sign in." : "This number is set up as a transporter. Choose Transporter to sign in.");
   const { id, name, phone: mobile, kind: k, vehicle_no } = r.rider;
-  return NextResponse.json({ token: r.token, rider: { id, name, phone: mobile, kind: k ?? "delivery", vehicleNo: vehicle_no ?? null } });
+  // a transporter also gets what the Transport master holds for them: their transporter, vehicles and drivers, routes
+  const master = k === "transporter" ? await riderMaster(id) : null;
+  const vehicleNo = master?.vehicles.length === 1 ? master.vehicles[0].vehicleNo : vehicle_no ?? null;
+  return NextResponse.json({ token: r.token, rider: { id, name, phone: mobile, kind: k ?? "delivery", vehicleNo, master } });
 }

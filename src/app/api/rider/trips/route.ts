@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { fail } from "@/lib/shop/api";
 import { riderFromRequest } from "@/lib/shop/rider";
-import { transporterTrips } from "@/lib/dispatch";
+import { riderMaster, transporterTrips } from "@/lib/dispatch";
 import { loadsOf } from "@/lib/dispatch/load";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +16,11 @@ export async function GET(req: NextRequest) {
   const rider = await riderFromRequest(req);
   if (!rider) return fail(401, "Please sign in again.");
   if (rider.kind !== "transporter") return NextResponse.json({ trips: [] });
-  const trips = await transporterTrips(rider.id);
+  const [trips, master] = await Promise.all([transporterTrips(rider.id), riderMaster(rider.id)]);
   const loads = await loadsOf(trips.filter((t) => t.status !== "completed").map((t) => t.id));
   return NextResponse.json({
+    // what the Transport master holds for this login, so the app's profile stays up to date
+    master,
     trips: trips.map((t) => ({
       ...t,
       load: (loads.get(t.id) ?? []).map((l) => ({ name: l.name, image: l.image, qty: l.qty, unit: l.pack?.unit ?? null, packs: l.packs, loose: l.loose, base: l.pack?.base ?? "PCS" })),

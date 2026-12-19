@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { userFromToken } from "@/lib/access-server";
 import { atLeast, levelFor } from "@/lib/access";
-import { dispatchOrders, plant, transporters, tripsOn } from "@/lib/dispatch";
+import { dispatchOrders, masterVehicles, plant, routeAssignments, transporters, tripsOn } from "@/lib/dispatch";
 import { todayIst } from "@/lib/orders/direct";
 import { DispatchBoard, type PlanView } from "./board";
 import { DayStepper } from "./screen";
@@ -25,7 +25,9 @@ export default async function DispatchPage({ searchParams }: { searchParams: Pro
   // by default tomorrow's deliveries: orders are for the day after they are placed
   const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : nextDay(todayIst());
   const view: PlanView = sp.view === "map" || sp.view === "table" ? sp.view : "routes";
-  const [orders, trips, trucks, me] = await Promise.all([dispatchOrders(date), tripsOn(date), transporters(), userFromToken((await cookies()).get("session")?.value)]);
+  const [orders, trips, trucks, vehicles, routeSets, me] = await Promise.all([
+    dispatchOrders(date), tripsOn(date), transporters(), masterVehicles(), routeAssignments(), userFromToken((await cookies()).get("session")?.value),
+  ]);
   const canEdit = !!me && atLeast(levelFor(me, "apporders"), "edit");
 
   return (
@@ -37,7 +39,7 @@ export default async function DispatchPage({ searchParams }: { searchParams: Pro
           <DayStepper date={date} base="/app-orders/dispatch" />
           <Link href="/app-orders/distributors" className="inline-flex h-8 items-center rounded-lg border border-input px-3 text-sm hover:bg-muted">Orders</Link>
         </div>
-        <DispatchBoard date={date} orders={orders} trips={trips} transporters={trucks.filter((t) => t.active)} canEdit={canEdit} view={view} plant={plant()} />
+        <DispatchBoard date={date} orders={orders} trips={trips} transporters={trucks.filter((t) => t.active)} vehicles={vehicles} routeSets={routeSets} canEdit={canEdit} view={view} plant={plant()} />
       </div>
     </div>
   );

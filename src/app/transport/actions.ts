@@ -151,7 +151,30 @@ export async function setRouteLogin(routeId: number, riderId: string): Promise<R
     }
     const r = await query(`update route_order_route set rider_id = $2 where id = $1 returning id`, [routeId, riderId ? Number(riderId) : null]);
     if (!r.length) throw new Error("That route is gone");
+    // a login not yet tied to a transporter of the master belongs to the one that runs this route
+    if (riderId) {
+      await query(
+        `update shop_rider s set transporter_id = r.transporter_id from route_order_route r
+          where r.id = $1 and s.id = $2 and s.transporter_id is null and r.transporter_id is not null`,
+        [routeId, Number(riderId)],
+      );
+    }
     revalidatePath("/app-orders", "layout");
+    revalidatePath("/transport/delivery");
+  });
+}
+
+/** Which transporter of the master a Delivery app login drives for ("" = none): its trips go with that transporter's vehicles. */
+export async function setLoginTransporter(riderId: number, transporterId: string): Promise<Result> {
+  return guard(async () => {
+    if (transporterId) {
+      const ok = await query(`select 1 from transporter where id = $1 and section = 'delivery'`, [transporterId]);
+      if (!ok.length) throw new Error("Pick a delivery transporter");
+    }
+    const r = await query(`update shop_rider set transporter_id = $2 where id = $1 and kind = 'transporter' returning id`, [riderId, transporterId || null]);
+    if (!r.length) throw new Error("That login is gone");
+    revalidatePath("/app-orders", "layout");
+    revalidatePath("/transport/delivery");
   });
 }
 
