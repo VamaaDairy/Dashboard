@@ -185,9 +185,12 @@ export async function batchSteps(
   const master = await one<{ category: string | null; description: string | null }>(
     `select category, description from fp_product where uid = $1`, [product.uid]);
   const sku = await one<{ shelf_life_days: number | null; pieces: string | null }>(
+    // the pack-type sold under this product's number (db/110, db/162)
     `select s.shelf_life_days,
-            (select d.cases * s.pcs_per_case + d.loose_pcs from sku_pack_day d where d.sku_id = s.id and d.day = $3::date) as pieces
-       from sku s where s.scenario_id = $1 and s.code = $2`,
+            (select sum((d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces) from sku_pack_day d where d.pack_type_id = t.id and d.day = $3::date) as pieces
+       from sku_pack_type t join sku s on s.id = t.sku_id
+      where s.scenario_id = $1 and coalesce(t.master_sku_no::text, s.master_sku_no::text, s.code) = $2
+      order by (s.is_active and t.is_active) desc, t.sort_order limit 1`,
     [b.scenario_id, product.sku, b.batch_date],
   );
   const info = productInfo(master?.category ?? null, product.name, master?.description);

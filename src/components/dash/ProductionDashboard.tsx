@@ -191,7 +191,7 @@ function SkuOutput({ costing, dates }: { costing: Costing; dates: string[] }) {
   for (const s of costing.skus) {
     const a = agg.get(s.sku_id) ?? { label: s.label, code: s.code, name: s.name, category: s.category, unit: s.case_unit, perCase: s.pcs_per_case, cases: 0, loose: 0, pcs: 0, qty: 0, qtyUnit: s.bulk_unit ?? "", days: new Set<string>(), cells: {} };
     a.cases += s.cases; a.loose += s.loose_pcs; a.pcs += s.pcs; a.qty += s.bulk_qty; a.days.add(s.day);
-    a.cells[s.day] = (a.cells[s.day] ?? 0) + (s.pcs_per_case > 1 ? s.cases : s.cases + s.loose_pcs);
+    a.cells[s.day] = (a.cells[s.day] ?? 0) + (s.pcs_per_case > 1 ? Math.floor(s.pcs / s.pcs_per_case) : s.pcs);
     agg.set(s.sku_id, a);
   }
   const rows = [...agg.entries()].sort((a, b) => a[1].category.localeCompare(b[1].category) || b[1].qty - a[1].qty);

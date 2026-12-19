@@ -10,7 +10,7 @@ export interface BulkProduct {
   is_active: boolean;
   notes: string | null;
   /** Its standing ingredient list, from the product master, in order. */
-  ingredients: { ingredient_id: string; name: string; unit: string }[];
+  ingredients: { ingredient_id: string; name: string; unit: string; qty: number | null; qty_formula: string | null }[];
 }
 
 export interface IngredientOption {
@@ -93,7 +93,8 @@ export async function getBulkProducts(): Promise<BulkProduct[]> {
   return query<BulkProduct>(
     `select p.id, p.code, p.name, p.unit, p.is_active, p.notes,
             coalesce(
-              (select json_agg(json_build_object('ingredient_id', o.id, 'name', o.name, 'unit', bpi.unit)
+              (select json_agg(json_build_object('ingredient_id', o.id, 'name', o.name, 'unit', bpi.unit,
+                                                  'qty', bpi.qty, 'qty_formula', bpi.qty_formula)
                                order by bpi.sort_order, o.name)
                  from bulk_product_ingredient bpi join cost_object o on o.id = bpi.ingredient_id
                 where bpi.bulk_product_id = p.id),
@@ -101,6 +102,52 @@ export async function getBulkProducts(): Promise<BulkProduct[]> {
        from bulk_product p
       where p.scenario_id = $1
       order by p.sort_order, p.name`,
+    [await activeScenarioId()],
+  );
+}
+
+/** One pack-type of a SKU: how the base product is sold (Single = 1 piece, Box of 6 = 6 pieces). */
+export interface MasterPackType {
+  id: string;
+  name: string;
+  pieces: number;
+  case_unit: string;
+  pcs_per_case: number;
+  batch_product: string | null;
+  batch_size: string | null;
+  pack_rate_per_pc: number | null;
+  cases_only: boolean;
+  made_outside: boolean;
+  master_sku_no: number | null;
+  is_active: boolean;
+}
+
+/** A SKU as the Product Master shows it: one base product (counted as one thing) with its pack-types. */
+export interface MasterSku {
+  id: string;
+  code: string;
+  name: string;
+  bulk_product_id: string | null;
+  is_active: boolean;
+  pack_types: MasterPackType[];
+}
+
+/** Every SKU with its pack-types, for the Product Master. Grouped by bulk product in the UI. */
+export async function getSkusWithPackTypes(): Promise<MasterSku[]> {
+  return query<MasterSku>(
+    `select s.id, s.code, s.name, s.bulk_product_id, s.is_active,
+            coalesce(
+              (select json_agg(json_build_object(
+                        'id', t.id, 'name', t.name, 'pieces', t.pieces, 'case_unit', t.case_unit,
+                        'pcs_per_case', t.pcs_per_case, 'batch_product', t.batch_product, 'batch_size', t.batch_size,
+                        'pack_rate_per_pc', t.pack_rate_per_pc, 'cases_only', t.cases_only, 'made_outside', t.made_outside,
+                        'master_sku_no', t.master_sku_no, 'is_active', t.is_active)
+                        order by t.sort_order, t.name)
+                 from sku_pack_type t where t.sku_id = s.id),
+              '[]'::json) as pack_types
+       from sku s
+      where s.scenario_id = $1
+      order by s.sort_order, s.name`,
     [await activeScenarioId()],
   );
 }

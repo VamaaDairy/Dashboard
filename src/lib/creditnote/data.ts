@@ -67,10 +67,24 @@ export interface SkuOption {
   category: string; case_unit: string; pcs_per_case: number;
 }
 
+/**
+ * Every way a SKU is packed, each with its own case size (Shrikhand single: 12 a case, box: 6), plus the old rows of
+ * SKUs joined into another one, so a note written with the old name still reads. `active` for what can be picked now.
+ */
+export const PACK_OPTIONS_SQL = `
+  select case when t.sort_order = 0 then s.code else coalesce(t.master_sku_no::text, s.code || '-' || t.sort_order) end as code,
+         coalesce(t.master_sku_no::text, s.master_sku_no::text, s.code) as label_code,
+         s.name || case when t.sort_order > 0 then ' (' || t.name || ')' else '' end as name,
+         s.category, t.case_unit, t.pcs_per_case * t.pieces::int as pcs_per_case, s.is_active and t.is_active as active, s.sort_order, t.sort_order as pack_order
+    from sku s join sku_pack_type t on t.sku_id = s.id where s.scenario_id = $1
+  union all
+  select s.code, coalesce(s.master_sku_no::text, s.code), s.name, s.category, s.case_unit, s.pcs_per_case, false, s.sort_order, 0
+    from sku s where s.scenario_id = $1 and not exists (select 1 from sku_pack_type t where t.sku_id = s.id)`;
+
 /** The SKU list (active ones, in the stock app's order) - what the item name is picked from. */
 export async function listSkuOptions(): Promise<SkuOption[]> {
   return withLabels(await query<Omit<SkuOption, "label" | "raw">>(
-    `select code, coalesce(master_sku_no::text, code) as label_code, name, category, case_unit, pcs_per_case from sku where scenario_id = $1 and is_active order by sort_order, name`,
+    `select code, label_code, name, category, case_unit, pcs_per_case from (${PACK_OPTIONS_SQL}) x where active order by sort_order, name, pack_order`,
     [await activeScenarioId()],
   ));
 }

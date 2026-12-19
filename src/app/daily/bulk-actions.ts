@@ -66,7 +66,7 @@ export async function saveBulkProduct(form: FormData): Promise<Result> {
  * the day. Removing one here doesn't touch days already saved.
  */
 export async function saveProductIngredients(
-  productId: string, lines: { ingredient_id: string; unit: string }[],
+  productId: string, lines: { ingredient_id: string; unit: string; qty?: number | null; qty_formula?: string | null }[],
 ): Promise<Result> {
   try {
     const scenario = await activeScenarioId();
@@ -78,10 +78,13 @@ export async function saveProductIngredients(
       for (const [i, l] of lines.entries()) {
         if (!l.ingredient_id || seen.has(l.ingredient_id)) continue;
         seen.add(l.ingredient_id);
+        const formula = String(l.qty_formula ?? "").trim() || null;
+        const qty = formula ? null : (l.qty === null || l.qty === undefined || !Number.isFinite(Number(l.qty)) ? null : Number(l.qty));
+        if (qty !== null && qty < 0) throw new Error("Quantity can't be negative");
         await client.query(
-          `insert into bulk_product_ingredient (bulk_product_id, ingredient_id, unit, sort_order)
-           select $1, o.id, $3, $4 from cost_object o where o.id = $2 and o.scenario_id = $5`,
-          [productId, l.ingredient_id, l.unit || "kg", i, scenario],
+          `insert into bulk_product_ingredient (bulk_product_id, ingredient_id, unit, qty, qty_formula, sort_order)
+           select $1, o.id, $3, $4, $5, $6 from cost_object o where o.id = $2 and o.scenario_id = $7`,
+          [productId, l.ingredient_id, l.unit || "kg", qty, formula, i, scenario],
         );
       }
     });

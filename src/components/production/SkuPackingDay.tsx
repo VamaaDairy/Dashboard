@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ProductCell } from "@/components/products/Product";
 import { useRouter } from "next/navigation";
 import { Copy, Package, Plus, Search, Settings2, Trash2 } from "lucide-react";
-import { saveSku, saveSkuDay, saveSkuPacking, type MaterialLine } from "@/app/daily/sku-actions";
+import { saveSkuLink, savePackType, saveSkuDay, saveSkuPacking, type MaterialLine } from "@/app/daily/sku-actions";
 import { BASIS_LABEL, qtyFromBasis, rateMaterial, standardMaterial, type Basis } from "@/lib/production/packing";
 import { batchNo } from "@/lib/production/batch-code";
 import { Empty, Section, THead, Th } from "@/components/tanks/ui";
@@ -52,9 +52,9 @@ export function SkuPackingDay({
 }) {
   const router = useRouter();
   const [entries, setEntries] = useState<Record<string, Entry>>(() =>
-    Object.fromEntries(skus.map((s) => [s.sku_id, { cases: String(Number(s.cases)), loose_pcs: String(Number(s.loose_pcs)), batch: s.bulk_batch_id ?? "" }])));
+    Object.fromEntries(skus.map((s) => [s.pack_type_id, { cases: String(Number(s.cases)), loose_pcs: String(Number(s.loose_pcs)), batch: s.bulk_batch_id ?? "" }])));
   const [mats, setMats] = useState<Record<string, MLine[]>>(() =>
-    Object.fromEntries(skus.map((s) => [s.sku_id, (materials[s.sku_id] ?? []).map(toLine)])));
+    Object.fromEntries(skus.map((s) => [s.pack_type_id, (materials[s.pack_type_id] ?? []).map(toLine)])));
   const [packing, setPacking] = useState<SkuDayRow | null>(null);   // SKU whose packing material is open
   const [filter, setFilter] = useState("");
   const [category, setCategory] = useState<string>("All");
@@ -70,15 +70,18 @@ export function SkuPackingDay({
     setSavedAt(null);
   };
 
-  const pcsOf = (s: SkuDayRow) => val(entries[s.sku_id].cases) * s.pcs_per_case + val(entries[s.sku_id].loose_pcs);
-  // a SKU with a packing rate per piece costs pieces x rate; otherwise its standing packing list
+  // packed units in this pack-type's own terms (cases of it + loose) - what the material is worked out from
+  const unitsOf = (s: SkuDayRow) => val(entries[s.pack_type_id].cases) * s.pcs_per_case + val(entries[s.pack_type_id].loose_pcs);
+  // base pieces - a box of 6 counts as 6; this is what stock and sales add up
+  const pcsOf = (s: SkuDayRow) => unitsOf(s) * s.pieces;
+  // a pack-type with a packing rate per piece costs pieces x rate; otherwise its standing packing list
   const stdLines = (s: SkuDayRow): MLine[] =>
     (s.pack_rate_per_pc !== null
-      ? rateMaterial(Number(s.pack_rate_per_pc), pcsOf(s))
-      : standardMaterial(packingLists[s.sku_id] ?? [], pcsOf(s), val(entries[s.sku_id].cases)))
+      ? rateMaterial(Number(s.pack_rate_per_pc), unitsOf(s))
+      : standardMaterial(packingLists[s.pack_type_id] ?? [], unitsOf(s), val(entries[s.pack_type_id].cases)))
       .map((m) => ({ packaging_id: m.packaging_id, name: m.name, qty: String(m.qty), unit: m.unit, price: String(m.price) }));
   // what the day's material will be: what was entered, else the standing list (Save day fills it in the same way)
-  const effective = (s: SkuDayRow) => (mats[s.sku_id].length ? mats[s.sku_id] : pcsOf(s) > 0 ? stdLines(s) : []);
+  const effective = (s: SkuDayRow) => (mats[s.pack_type_id].length ? mats[s.pack_type_id] : unitsOf(s) > 0 ? stdLines(s) : []);
   const bulkOf = (s: SkuDayRow) => (s.bulk_qty_per_pc === null ? null : pcsOf(s) * Number(s.bulk_qty_per_pc));
   const productById = useMemo(() => new Map(bulkProducts.map((p) => [p.id, p])), [bulkProducts]);
   // the batches a SKU can be packed from: its bulk product's (all of them when it isn't linked to one); none for a SKU
@@ -88,12 +91,12 @@ export function SkuPackingDay({
   const batchLabel = (b: BatchChoice, withProduct: boolean) =>
     `${withProduct ? `${b.product} · ` : ""}${dayMonth(b.batch_date)}${b.batch_date === today ? " (today)" : b.batch_date === date ? " (same day)" : ""}${b.batch_no ? ` · #${b.batch_no}` : ""}${b.output_qty ? ` · ${formatNumber(b.output_qty, 1)} ${b.unit}` : ""}`;
   // packed, with batches to pick from, but none picked yet
-  const needsBatch = (s: SkuDayRow) => pcsOf(s) > 0 && !entries[s.sku_id].batch && batchesFor(s).length > 0;
+  const needsBatch = (s: SkuDayRow) => pcsOf(s) > 0 && !entries[s.pack_type_id].batch && batchesFor(s).length > 0;
   const categories = useMemo(() => ["All", ...new Set(skus.map((s) => s.category))], [skus]);
 
   const shown = skus.filter((s) =>
     (category === "All" || s.category === category)
-    && (!filter.trim() || `${s.code} ${s.name}`.toLowerCase().includes(filter.trim().toLowerCase())));
+    && (!filter.trim() || `${s.code} ${s.name} ${s.pack_type_name}`.toLowerCase().includes(filter.trim().toLowerCase())));
   const groups = categories.slice(1)
     .map((c) => ({ category: c, rows: shown.filter((s) => s.category === c) }))
     .filter((g) => g.rows.length);
@@ -101,7 +104,7 @@ export function SkuPackingDay({
   const totals = useMemo(() => {
     const packed = skus.filter((s) => pcsOf(s) > 0);
     return {
-      packed: packed.length,
+      packed: new Set(packed.map((s) => s.sku_id)).size,
       pcs: packed.reduce((t, s) => t + pcsOf(s), 0),
       // product packed - kg and litres, never pieces added across SKUs
       kg: packed.filter((s) => productById.get(s.bulk_product_id ?? "")?.unit === "kg").reduce((t, s) => t + (bulkOf(s) ?? 0), 0),
@@ -115,12 +118,12 @@ export function SkuPackingDay({
   // packed against yield, per batch: what the SKUs took out of it (in the bulk unit) vs what it gave, less what other
   // days already packed from it; today's batches show even before anything is packed from them
   const reconcile = useMemo(() => {
-    type Line = { key: string; name: string; when: string | null; unit: "kg" | "L"; yieldQty: number | null; batch: boolean; before: number; packed: number; skus: number };
+    type Line = { key: string; name: string; when: string | null; unit: "kg" | "L"; yieldQty: number | null; batch: boolean; before: number; packed: number; skus: Set<string> };
     const lines = new Map<string, Line>();
     let unlinked = 0;
     let outside = 0;
     for (const b of batches) {
-      if (b.batch_date === date) lines.set(b.id, { key: b.id, name: b.product, when: b.batch_date, unit: b.unit, yieldQty: b.output_qty, batch: true, before: b.packed_elsewhere, packed: 0, skus: 0 });
+      if (b.batch_date === date) lines.set(b.id, { key: b.id, name: b.product, when: b.batch_date, unit: b.unit, yieldQty: b.output_qty, batch: true, before: b.packed_elsewhere, packed: 0, skus: new Set() });
     }
     for (const s of skus) {
       if (pcsOf(s) <= 0) continue;
@@ -128,18 +131,18 @@ export function SkuPackingDay({
       if (s.made_outside) { outside += 1; continue; }
       const q = bulkOf(s);
       if (!s.bulk_product_id || q === null) { unlinked += 1; continue; }
-      const chosen = batches.find((b) => b.id === entries[s.sku_id].batch);
+      const chosen = batches.find((b) => b.id === entries[s.pack_type_id].batch);
       const key = chosen ? chosen.id : `product:${s.bulk_product_id}`;
       let l = lines.get(key);
       if (!l) {
         const p = productById.get(s.bulk_product_id);
         l = chosen
-          ? { key, name: chosen.product, when: chosen.batch_date, unit: chosen.unit, yieldQty: chosen.output_qty, batch: true, before: chosen.packed_elsewhere, packed: 0, skus: 0 }
-          : { key, name: p?.name ?? "Bulk product", when: null, unit: p?.unit ?? "kg", yieldQty: null, batch: false, before: 0, packed: 0, skus: 0 };
+          ? { key, name: chosen.product, when: chosen.batch_date, unit: chosen.unit, yieldQty: chosen.output_qty, batch: true, before: chosen.packed_elsewhere, packed: 0, skus: new Set() }
+          : { key, name: p?.name ?? "Bulk product", when: null, unit: p?.unit ?? "kg", yieldQty: null, batch: false, before: 0, packed: 0, skus: new Set() };
         lines.set(key, l);
       }
       l.packed += q;
-      l.skus += 1;
+      l.skus.add(s.sku_id);
     }
     return { lines: [...lines.values()], unlinked, outside };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,8 +157,8 @@ export function SkuPackingDay({
     }
     start(async () => {
       const res = await saveSkuDay(date, skus.map((s) => ({
-        sku_id: s.sku_id, cases: entries[s.sku_id].cases, loose_pcs: entries[s.sku_id].loose_pcs, bulk_batch_id: entries[s.sku_id].batch || null,
-        materials: mats[s.sku_id].map(({ packaging_id, name, qty, unit, price }) => ({ packaging_id, name, qty, unit, price })),
+        pack_type_id: s.pack_type_id, cases: entries[s.pack_type_id].cases, loose_pcs: entries[s.pack_type_id].loose_pcs, bulk_batch_id: entries[s.pack_type_id].batch || null,
+        materials: mats[s.pack_type_id].map(({ packaging_id, name, qty, unit, price }) => ({ packaging_id, name, qty, unit, price })),
       })));
       if (!res.ok) { setError(res.error); return; }
       setError(null);
@@ -182,7 +185,7 @@ export function SkuPackingDay({
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          { label: "SKUs packed", value: `${totals.packed}`, unit: `of ${skus.length}` },
+          { label: "SKUs packed", value: `${totals.packed}`, unit: `of ${new Set(skus.map((s) => s.sku_id)).size}` },
           { label: "Product packed", value: formatNumber(totals.kg, 0), unit: `kg + ${formatNumber(totals.litres, 0)} L` },
           { label: "Packing material", value: `₹${formatNumber(totals.material, 0)}`, unit: totals.noMaterial ? `${totals.noMaterial} SKU${totals.noMaterial > 1 ? "s" : ""} without` : "" },
           { label: "Bulk batches today", value: `${yields.length}`, unit: yields.length ? `${yields.filter((y) => y.output_qty !== null && Number(y.output_qty) > 0).length} with yield` : "" },
@@ -242,7 +245,7 @@ export function SkuPackingDay({
               {groups.map((g) => (
                 <GroupRows key={g.category} category={g.category} rows={g.rows}>
                   {g.rows.map((s) => {
-                    const e = entries[s.sku_id];
+                    const e = entries[s.pack_type_id];
                     const pcs = pcsOf(s);
                     const bulk = bulkOf(s);
                     const product = s.bulk_product_id ? productById.get(s.bulk_product_id) : undefined;
@@ -252,9 +255,10 @@ export function SkuPackingDay({
                     // counted in whole boxes: no loose pieces (left open only to clear any from before)
                     const noLoose = single || (s.cases_only && val(e.loose_pcs) === 0);
                     return (
-                      <tr key={s.sku_id} className={`border-b border-border/70 hover:bg-muted/40 ${pcs > 0 ? "" : "text-muted-foreground"}`}>
+                      <tr key={s.pack_type_id} className={`border-b border-border/70 hover:bg-muted/40 ${pcs > 0 ? "" : "text-muted-foreground"}`}>
                         <td className="max-w-80 px-3 py-1.5 text-foreground" title={s.name}>
                           <ProductCell p={s.label} size={28} />
+                          {s.alt_packs ? <div className="mt-0.5 pl-9 text-[11px] font-semibold text-muted-foreground">{s.pack_type_name}</div> : null}
                           {s.batch_no ? (
                             <div className="mt-0.5 pl-9 text-[11px] text-muted-foreground">
                               Batch <span className="font-mono font-semibold text-foreground">{s.batch_no}</span>{s.ubd ? ` · UBD ${dayMonth(s.ubd)}` : ""}
@@ -271,7 +275,7 @@ export function SkuPackingDay({
                           {s.made_outside ? (
                             <span className="text-[12px] text-muted-foreground" title="Made outside - its batches are entered separately">Made outside</span>
                           ) : opts.length ? (
-                            <select value={e.batch} onChange={(ev) => set(s.sku_id, { batch: ev.target.value })} aria-label={`${s.name} batch`}
+                            <select value={e.batch} onChange={(ev) => set(s.pack_type_id, { batch: ev.target.value })} aria-label={`${s.name} batch`}
                               title={need ? "Choose the batch this SKU was packed from" : undefined}
                               className={`h-7 max-w-56 rounded-md border bg-white px-1.5 text-[12px] focus:border-foreground/40 focus:outline-none ${need ? "border-destructive font-semibold text-destructive" : "border-border text-foreground"}`}>
                               <option value="">{need ? "Choose batch" : "Batch…"}</option>
@@ -283,11 +287,11 @@ export function SkuPackingDay({
                         </td>
                         <td className="px-1.5 py-1 text-right">
                           <input inputMode={s.cases_only ? "numeric" : "decimal"} value={e.cases} onFocus={(ev) => ev.target.select()}
-                            onChange={(ev) => set(s.sku_id, { cases: ev.target.value })} className={cell} aria-label={`${s.name} ${s.cases_only ? "boxes" : "cases"}`} />
+                            onChange={(ev) => set(s.pack_type_id, { cases: ev.target.value })} className={cell} aria-label={`${s.name} ${s.cases_only ? "boxes" : "cases"}`} />
                         </td>
                         <td className="px-1.5 py-1 text-right">
                           <input inputMode="decimal" value={noLoose ? "—" : e.loose_pcs} disabled={noLoose} onFocus={(ev) => ev.target.select()}
-                            onChange={(ev) => set(s.sku_id, { loose_pcs: ev.target.value })} className={cell}
+                            onChange={(ev) => set(s.pack_type_id, { loose_pcs: ev.target.value })} className={cell}
                             title={single ? "Counted one piece at a time - enter it under Cases" : s.cases_only ? "Counted in whole boxes only - enter the boxes under Cases" : undefined}
                             aria-label={`${s.name} loose pieces`} />
                         </td>
@@ -311,14 +315,14 @@ export function SkuPackingDay({
                             className="inline-flex max-w-full items-center gap-1.5 truncate rounded-md border border-border px-2 py-1 text-left text-[12px] hover:bg-muted"
                             title={effective(s).map((l) => `${l.name} ${l.qty} ${l.unit} @ ₹${l.price}`).join("\n") || "Add packing material"}>
                             <Package className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                            {mats[s.sku_id].length
-                              ? <span className="truncate font-semibold text-foreground">{mats[s.sku_id].map((l) => `${l.name} ${formatNumber(val(l.qty), l.unit === "kg" ? 2 : 0)} ${l.unit}`).join(" · ")}</span>
+                            {mats[s.pack_type_id].length
+                              ? <span className="truncate font-semibold text-foreground">{mats[s.pack_type_id].map((l) => `${l.name} ${formatNumber(val(l.qty), l.unit === "kg" ? 2 : 0)} ${l.unit}`).join(" · ")}</span>
                               : pcs > 0 && effective(s).length
                               ? <span className="truncate text-muted-foreground">Standard · {effective(s).map((l) => `${l.name} ${formatNumber(val(l.qty), l.unit === "kg" ? 2 : 0)} ${l.unit}`).join(" · ")}</span>
                               : <span className="text-muted-foreground">{pcs > 0 ? "Add items" : "None"}</span>}
                           </button>
                         </td>
-                        <td className={`num px-3 py-1.5 text-right ${mats[s.sku_id].length ? "" : "text-muted-foreground"}`}>{effective(s).length ? formatNumber(materialCost(effective(s)), 0) : "—"}</td>
+                        <td className={`num px-3 py-1.5 text-right ${mats[s.pack_type_id].length ? "" : "text-muted-foreground"}`}>{effective(s).length ? formatNumber(materialCost(effective(s)), 0) : "—"}</td>
                         <td className="px-2 py-1 text-right">
                           <button onClick={() => setSetup(s)} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" title={`Set up ${s.name}`}>
                             <Settings2 className="h-4 w-4" />
@@ -377,7 +381,7 @@ export function SkuPackingDay({
                       <td className={`num px-3 py-1.5 text-right ${left !== null && left < -0.05 ? "font-semibold text-destructive" : ""}`}>
                         {left === null || !l.yieldQty ? "—" : left < -0.05 ? `${formatNumber(-left, 1)} ${l.unit} over` : `${formatNumber(left, 1)} ${l.unit}`}
                       </td>
-                      <td className="num px-3 py-1.5 text-right text-muted-foreground">{l.skus}</td>
+                      <td className="num px-3 py-1.5 text-right text-muted-foreground">{l.skus.size}</td>
                     </tr>
                   );
                 })}
@@ -426,15 +430,15 @@ export function SkuPackingDay({
         <DialogContent className="sm:max-w-3xl">
           {packing ? (
             <MaterialBody
-              key={packing.sku_id}
+              key={packing.pack_type_id}
               sku={packing}
-              pcs={pcsOf(packing)}
-              lines={mats[packing.sku_id]}
+              pcs={unitsOf(packing)}
+              lines={mats[packing.pack_type_id]}
               standard={stdLines(packing)}
-              last={lastMaterials[packing.sku_id] ?? null}
+              last={lastMaterials[packing.pack_type_id] ?? null}
               packaging={packaging}
               onSave={(lines) => {
-                setMats((m) => ({ ...m, [packing.sku_id]: lines }));
+                setMats((m) => ({ ...m, [packing.pack_type_id]: lines }));
                 setDirty(true);
                 setSavedAt(null);
                 setPacking(null);
@@ -447,7 +451,7 @@ export function SkuPackingDay({
 
       <Dialog open={setup !== null} onOpenChange={(o) => { if (!o) setSetup(null); }}>
         <DialogContent className="sm:max-w-2xl">
-          {setup ? <SkuSetup key={setup.sku_id} sku={setup} bulkProducts={bulkProducts} packaging={packaging} list={packingLists[setup.sku_id] ?? []} templates={templates} today={today} onDone={() => { setSetup(null); router.refresh(); }} onClose={() => setSetup(null)} /> : null}
+          {setup ? <SkuSetup key={setup.pack_type_id} sku={setup} bulkProducts={bulkProducts} packaging={packaging} list={packingLists[setup.pack_type_id] ?? []} templates={templates} today={today} onDone={() => { setSetup(null); router.refresh(); }} onClose={() => setSetup(null)} /> : null}
         </DialogContent>
       </Dialog>
     </>
@@ -513,15 +517,23 @@ function SkuSetup({
     <form onSubmit={(e) => {
       e.preventDefault();
       start(async () => {
-        const res = await saveSku(sku.sku_id, { pcs_per_case: pcs, cases_only: casesOnly, made_outside: madeOutside, bulk_product_id: bulk, bulk_qty_per_pc: perPc, pack_rate_per_pc: packRate, is_active: active, batch_product: batchP, batch_size: batchS });
+        // pack-type fields (sizes, batch letters, packing cost) on the pack-type; the bulk link on the SKU
+        const res = await savePackType(sku.sku_id, {
+          id: sku.pack_type_id, name: sku.pack_type_name || "Single", pieces: String(sku.pieces),
+          pcs_per_case: pcs, case_unit: sku.case_unit, batch_product: batchP, batch_size: batchS,
+          pack_rate_per_pc: packRate, cases_only: casesOnly, made_outside: madeOutside,
+          master_sku_no: sku.master_sku_no != null ? String(sku.master_sku_no) : "", is_active: active,
+        });
         if (!res.ok) { setError(res.error); return; }
-        const res2 = await saveSkuPacking(sku.sku_id, packList);
+        const resL = await saveSkuLink(sku.sku_id, { bulk_product_id: bulk, bulk_qty_per_pc: perPc, is_active: active || sku.alt_packs });
+        if (!resL.ok) { setError(resL.error); return; }
+        const res2 = await saveSkuPacking(sku.pack_type_id, packList);
         if (!res2.ok) { setError(res2.error); return; }
         onDone();
       });
     }}>
       <DialogHeader>
-        <DialogTitle>{sku.name}</DialogTitle>
+        <DialogTitle>{sku.name}{sku.alt_packs ? ` · ${sku.pack_type_name}` : ""}</DialogTitle>
         <DialogDescription>SKU {sku.code} · {sku.category}{sku.shelf_life_days ? ` · shelf life ${sku.shelf_life_days} days` : ""}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-4 px-5 py-4 sm:grid-cols-2">
@@ -650,7 +662,7 @@ function SkuSetup({
         </div>
         <label className="flex items-center gap-2 text-[13px] sm:col-span-2">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-          On the packing list
+          {sku.alt_packs ? `${sku.pack_type_name} is on the packing list` : "On the packing list"}
         </label>
         {error ? <p className="text-[12px] font-semibold text-destructive sm:col-span-2">{error}</p> : null}
       </div>
@@ -692,7 +704,7 @@ function MaterialBody({
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(keep); }}>
       <DialogHeader>
-        <DialogTitle>{sku.name} · packing material</DialogTitle>
+        <DialogTitle>{sku.name}{sku.alt_packs ? ` · ${sku.pack_type_name}` : ""} · packing material</DialogTitle>
         <DialogDescription>
           What went into packing today&apos;s {sku.name}{pcs > 0 ? ` (${formatNumber(pcs, 0)} pcs)` : ""}: each item, the quantity,
           whether it&apos;s counted per kg or per piece, and the price. Save day afterwards.

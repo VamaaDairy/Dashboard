@@ -71,17 +71,19 @@ export async function dayReportData(date: string): Promise<DayReportData> {
       [sc, date],
     ),
     query<PackRow>(
-      `select s.code, s.name, s.category, s.case_unit, s.pcs_per_case::float as per_case, s.cases_only, s.made_outside,
-              d.cases::float as cases, d.loose_pcs::float as loose, (d.cases * s.pcs_per_case + d.loose_pcs)::float as pcs,
+      `select s.code, case when t.name <> 'Single' and (select count(*) from sku_pack_type t2 where t2.sku_id = s.id) > 1
+                           then s.name || ' (' || t.name || ')' else s.name end as name,
+              s.category, t.case_unit, t.pcs_per_case::float as per_case, t.cases_only, t.made_outside,
+              d.cases::float as cases, d.loose_pcs::float as loose, ((d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces)::float as pcs,
               bp.name as bulk_product, bp.unit as bulk_unit,
-              ((d.cases * s.pcs_per_case + d.loose_pcs) * coalesce(s.bulk_qty_per_pc, 0))::float as bulk_used,
+              ((d.cases * t.pcs_per_case + d.loose_pcs) * t.pieces * coalesce(s.bulk_qty_per_pc, 0))::float as bulk_used,
               bb.batch_date::text as batch_date, bbp.name as batch_product,
-              coalesce((select sum(m.qty * m.price) from sku_pack_material m where m.sku_id = s.id and m.day = d.day), 0)::float as material
-         from sku_pack_day d join sku s on s.id = d.sku_id
+              coalesce((select sum(m.qty * m.price) from sku_pack_material m where m.pack_type_id = t.id and m.day = d.day), 0)::float as material
+         from sku_pack_day d join sku_pack_type t on t.id = d.pack_type_id join sku s on s.id = d.sku_id
          left join bulk_product bp on bp.id = s.bulk_product_id
          left join bulk_batch bb on bb.id = d.bulk_batch_id left join bulk_product bbp on bbp.id = bb.bulk_product_id
         where d.scenario_id = $1 and d.day = $2::date
-        order by s.sort_order, s.name`,
+        order by s.sort_order, s.name, t.sort_order`,
       [sc, date],
     ),
   ]);
