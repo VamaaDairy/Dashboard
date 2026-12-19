@@ -87,8 +87,9 @@ export const ROUTES: SheetRoute[] = [
   },
   {
     // Raipur 1 in a new hand-set order (does not change Raipur 1): after Kanger Valley comes Transport Nagar, then
-    // Sarora, Siltara, The Lunchbox; the stops that used to sit in between (Railway Station, Purani Basti, Pandri,
-    // Shankar Nagar, Devendra Nagar) come after The Lunchbox; then Mahaveer Nagar and Mandir Hasaud. inOrder: stops
+    // Sarora, Siltara, The Lunchbox; then the Gaia outlet (Pandri) right after The Lunchbox so it is not left late,
+    // then the other in-between stops (Railway Station, Purani Basti, Shankar Nagar, Devendra Nagar); then Mahaveer
+    // Nagar and Mandir Hasaud. inOrder: stops
     // go exactly in this order, each delivered when the vehicle gets there.
     id: "raipur-1-new", name: "Raipur 1 (new)", inOrder: true,
     stops: [
@@ -103,9 +104,9 @@ export const ROUTES: SheetRoute[] = [
       { name: "Amit Kirana Stores", area: "Sarora", phone: "9617151502", segment: "GT", slot: "6:45", open: 405, close: 405, hold: 5, lat: 21.35624102, lng: 81.65809527 },
       { name: "Godavari Power and Ispat Limited", area: "Siltara", phone: "8770893066", segment: "Institution", slot: "7:05", open: 425, close: 425, hold: 5, lat: 21.3726733, lng: 81.6865857 },
       { name: "The Lunchbox", area: "Mova", phone: "9300501025", segment: "Institution", slot: "7:45", open: 465, close: 465, hold: 5, lat: 21.2726683, lng: 81.673286 },
+      { name: "Gaia Fresh Raipur Office (Vamaa Dairy)", area: "Pandri (Gaia outlet)", phone: "9201593537", segment: "GFF", slot: "", open: null, close: null, hold: 5, lat: 21.2558427, lng: 81.6459396 },
       { name: "Modi Tea Stall", area: "Railway Station", phone: "7000249233", segment: "GT", slot: "4:35", open: 275, close: 275, hold: 5, lat: 21.2528925, lng: 81.6273945 },
       { name: "Milky Way Dairy Raipur", area: "Purani Basti", phone: "9300772375", segment: "GT", slot: "4:50", open: 290, close: 290, hold: 5, lat: 21.2334886, lng: 81.628395 },
-      { name: "Gaia Fresh Raipur Office (Vamaa Dairy)", area: "Pandri (Gaia outlet)", phone: "9201593537", segment: "GFF", slot: "", open: null, close: null, hold: 5, lat: 21.2558427, lng: 81.6459396 },
       { name: "Ramkrishna Kirana Shop", area: "Shankar Nagar", phone: "7974498364", segment: "GT", slot: "6:00", open: 360, close: 360, hold: 5, lat: 21.2569047, lng: 81.6625435 },
       { name: "NEMRAS & co", area: "Devendra Nagar", phone: "9131713145", segment: "GT", slot: "5:40", open: 340, close: 340, hold: 5, lat: 21.26148658, lng: 81.63992699 },
       { name: "Goyal Ventures", area: "Mahaveer Nagar", phone: "7879942837", segment: "Institution", slot: "10:00", open: 600, close: 600, hold: 5, lat: 21.2311085, lng: 81.6640088 },
