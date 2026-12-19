@@ -86,6 +86,40 @@ export const ROUTES: SheetRoute[] = [
     ],
   },
   {
+    // Raipur 1 in a new hand-set order (does not change Raipur 1): after Kanger Valley comes Transport Nagar, then
+    // Sarora, Siltara, The Lunchbox; the stops that used to sit in between (Railway Station, Purani Basti, Pandri,
+    // Shankar Nagar, Devendra Nagar) come after The Lunchbox; then Mahaveer Nagar and Mandir Hasaud. inOrder: stops
+    // go exactly in this order, each delivered when the vehicle gets there.
+    id: "raipur-1-new", name: "Raipur 1 (new)", inOrder: true,
+    stops: [
+      { name: "Deepak Kumar Sharma", area: "Fundhar", phone: "9399855783", segment: "GT", slot: "3:00", open: 180, close: 180, hold: 5, lat: 21.2174781, lng: 81.6923535 },
+      { name: "Aryavarta Hospitality", area: "Mangeto Mall", phone: "7600870852", segment: "Institution", slot: "4:10", open: 250, close: 250, hold: 5, lat: 21.2391252, lng: 81.6807679 },
+      { name: "Santosh Kumar Sagar", area: "Telibandha", phone: "9009450020", segment: "GT", slot: "3:55", open: 235, close: 235, hold: 5, lat: 21.2333121, lng: 81.6625637 },
+      { name: "Anand Milk Agency", area: "Pachpedi Naka", phone: "9827851997", segment: "GT", slot: "3:20", open: 200, close: 200, hold: 5, lat: 21.2190794, lng: 81.6517618 },
+      { name: "Chhutki Dairy", area: "Santoshi Nagar", phone: "7999945185", segment: "GT", slot: "3:40", open: 220, close: 220, hold: 5, lat: 21.2163, lng: 81.642 },
+      { name: "Jai Maa Bhagwati Daily Needs", area: "Raipura", phone: "9131497817", segment: "GT", slot: "5:05", open: 305, close: 305, hold: 10, lat: 21.2118717, lng: 81.5997954 },
+      { name: "Kanger Valley Academy school", area: "Amanaka", phone: "9770912137", segment: "Institution", slot: "5:25", open: 325, close: 325, hold: 5, lat: 21.2442732, lng: 81.5861121 },
+      { name: "Ganga Prashad Enterprise", area: "Transport Nagar", phone: "9575168353", segment: "GT", slot: "6:30", open: 390, close: 390, hold: 5, lat: 21.3185624, lng: 81.63470909 },
+      { name: "Amit Kirana Stores", area: "Sarora", phone: "9617151502", segment: "GT", slot: "6:45", open: 405, close: 405, hold: 5, lat: 21.35624102, lng: 81.65809527 },
+      { name: "Godavari Power and Ispat Limited", area: "Siltara", phone: "8770893066", segment: "Institution", slot: "7:05", open: 425, close: 425, hold: 5, lat: 21.3726733, lng: 81.6865857 },
+      { name: "The Lunchbox", area: "Mova", phone: "9300501025", segment: "Institution", slot: "7:45", open: 465, close: 465, hold: 5, lat: 21.2726683, lng: 81.673286 },
+      { name: "Modi Tea Stall", area: "Railway Station", phone: "7000249233", segment: "GT", slot: "4:35", open: 275, close: 275, hold: 5, lat: 21.2528925, lng: 81.6273945 },
+      { name: "Milky Way Dairy Raipur", area: "Purani Basti", phone: "9300772375", segment: "GT", slot: "4:50", open: 290, close: 290, hold: 5, lat: 21.2334886, lng: 81.628395 },
+      { name: "Gaia Fresh Raipur Office (Vamaa Dairy)", area: "Pandri (Gaia outlet)", phone: "9201593537", segment: "GFF", slot: "", open: null, close: null, hold: 5, lat: 21.2558427, lng: 81.6459396 },
+      { name: "Ramkrishna Kirana Shop", area: "Shankar Nagar", phone: "7974498364", segment: "GT", slot: "6:00", open: 360, close: 360, hold: 5, lat: 21.2569047, lng: 81.6625435 },
+      { name: "NEMRAS & co", area: "Devendra Nagar", phone: "9131713145", segment: "GT", slot: "5:40", open: 340, close: 340, hold: 5, lat: 21.26148658, lng: 81.63992699 },
+      { name: "Goyal Ventures", area: "Mahaveer Nagar", phone: "7879942837", segment: "Institution", slot: "10:00", open: 600, close: 600, hold: 5, lat: 21.2311085, lng: 81.6640088 },
+      { name: "Chahna Palace", area: "RingRoad Mandir Hasaud", phone: "8305557216", segment: "Institution", slot: "8:10", open: 490, close: 490, hold: 5, lat: 21.2687864, lng: 81.7344626 },
+    ],
+    off: [
+      { name: "United Foodbrands Limited", area: "", phone: "8349701202", why: "On the Raipur Office route" },
+      { name: "Dawoodi Bohra Jamaat Trust", area: "", phone: "9752811120", why: "Delivered by the city office" },
+      { name: "M S Hospitality", area: "", phone: "9301552442", why: "Delivered by the city office" },
+      { name: "BS Hospitality Service Pind Balluchi Restaurant", area: "", phone: "8839165149", why: "On the Raipur Office route" },
+      { name: "Sukh Sagar Restaurants", area: "", phone: "9425204192", why: "On the Raipur Office route" },
+    ],
+  },
+  {
     // the city office's own round, in the order of the handwritten lists (9 Dec): the city first - Instamart, SKM,
     // the restaurants - from Instamart Devendra Nagar to SKM Pandri, then Katora Talab and Kalibadi, the office
     // (where Raipur 1 and 2 drop this round's stock), Bhanpuri and Birgaon. No delivery times yet: each stop when the vehicle gets there. Pins from the
